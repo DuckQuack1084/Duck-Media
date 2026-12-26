@@ -1622,7 +1622,7 @@ pub fn settings_page(app: &mut DuckApp, ctx: &Context) {
                                     theme,
                                     Some(Icon::Link),
                                     "File associations",
-                                    "Register Duck Image for supported image, GIF and video types on this Windows account. Windows still decides the default app for each type.",
+                                    "Register Duck Image for supported image, GIF and video types on this Windows account.",
                                     196.0,
                                     36.0,
                                     |ui| {
@@ -1639,14 +1639,14 @@ pub fn settings_page(app: &mut DuckApp, ctx: &Context) {
                                     theme,
                                     Some(Icon::Monitor),
                                     "Default apps",
-                                    "Open Windows Settings to choose which app opens each file type",
+                                    "Register Duck Image, then open its Windows Default Apps page to choose it for supported media",
                                     180.0,
                                     36.0,
                                     |ui| {
-                                        if theme::primary_button(ui, "Choose default apps", None)
+                                        if theme::primary_button(ui, "Set as default", None)
                                             .clicked()
                                         {
-                                            app.open_default_app_settings();
+                                            app.set_as_default();
                                         }
                                     },
                                 );

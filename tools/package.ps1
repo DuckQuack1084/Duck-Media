@@ -1,5 +1,8 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$version = (Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"' |
+    Select-Object -First 1).Matches[0].Groups[1].Value
+if (-not $version) { throw "Could not read the Duck Image version from Cargo.toml." }
 $ffmpeg = Join-Path $root "binaries\ffmpeg.exe"
 $ffprobe = Join-Path $root "binaries\ffprobe.exe"
 if (-not (Test-Path $ffmpeg) -or -not (Test-Path $ffprobe)) {
@@ -17,6 +20,7 @@ Copy-Item $executable (Join-Path $dist "duck-image.exe") -Force
 if ($LASTEXITCODE -ne 0) { throw "Could not generate the Duck Image file icon." }
 . (Join-Path $PSScriptRoot "embed-icon.ps1")
 Embed-DuckIcon -Exe (Join-Path $dist "duck-image.exe") -Icon (Join-Path $dist "duck-image.ico")
+Embed-DuckVersionInfo -Exe (Join-Path $dist "duck-image.exe") -Version $version -Description "Duck Image" -OriginalFilename "duck-image.exe" -InternalName "duck-image"
 Copy-Item (Join-Path $PSScriptRoot "register-file-types.ps1") (Join-Path $dist "tools\register-file-types.ps1") -Force
 Copy-Item (Join-Path $root "assets\icons\LICENSE.txt") (Join-Path $dist "icons-LICENSE.txt") -Force
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $dist "LICENSE.txt") -Force

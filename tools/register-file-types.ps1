@@ -6,7 +6,8 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $packageRoot = Join-Path $root "Duck Image"
-if (Test-Path (Join-Path $packageRoot "duck-image.exe")) {
+if (-not (Test-Path (Join-Path $root "duck-image.exe") -PathType Leaf) -and
+    (Test-Path (Join-Path $packageRoot "duck-image.exe") -PathType Leaf)) {
     $root = $packageRoot
 }
 $executable = Join-Path $root "duck-image.exe"
@@ -18,6 +19,10 @@ $imageExtensions = @("apng", "avif", "bmp", "dds", "dpx", "exr", "ff", "fit", "f
 $videoExtensions = @("3g2", "3gp", "asf", "avi", "divx", "f4v", "flv", "m2t", "m2ts", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mts", "mxf", "ogv", "rm", "rmvb", "ts", "vob", "webm", "wmv")
 $imageProgId = "DuckImage.Image"
 $videoProgId = "DuckImage.Video"
+$registeredAppName = "Duck Image"
+$capabilitiesPath = "HKCU:\Software\DuckImage\Capabilities"
+$appPath = "HKCU:\Software\Classes\Applications\duck-image.exe"
+$appPaths = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-image.exe"
 
 function Set-RegistryValue {
     param(
@@ -49,50 +54,7 @@ function Set-RegistryDefault {
     }
 }
 
-if ($Register) {
-    if (-not (Test-Path $executable -PathType Leaf)) {
-        throw "Duck Image executable was not found at $executable"
-    }
-    if (-not (Test-Path $icon -PathType Leaf)) {
-        throw "Duck Image icon was not found at $icon"
-    }
-
-    $openCommand = '"' + $executable + '" "%1"'
-    $iconLocation = '"' + $icon + '",0'
-    foreach ($progId in @($imageProgId, $videoProgId)) {
-        $classPath = "HKCU:\Software\Classes\$progId"
-        Set-RegistryDefault $classPath "Duck Image media"
-        Set-RegistryValue $classPath "FriendlyTypeName" "Duck Image media"
-        Set-RegistryDefault "$classPath\DefaultIcon" $iconLocation
-        Set-RegistryDefault "$classPath\shell\open\command" $openCommand
-    }
-
-    $appPath = "HKCU:\Software\Classes\Applications\duck-image.exe"
-    Set-RegistryDefault $appPath "Duck Image"
-    Set-RegistryValue $appPath "FriendlyAppName" "Duck Image"
-    Set-RegistryDefault "$appPath\shell\open\command" $openCommand
-    Set-RegistryDefault "$appPath\Capabilities" "DuckImage"
-    Set-RegistryValue "$appPath\Capabilities" "ApplicationName" "Duck Image"
-    Set-RegistryValue "$appPath\Capabilities" "ApplicationDescription" "A fast, native image, GIF, and video viewer."
-    Set-RegistryValue "HKCU:\Software\RegisteredApplications" "Duck Image" "Software\Classes\Applications\duck-image.exe\Capabilities"
-
-    foreach ($extension in $imageExtensions) {
-        $progId = $imageProgId
-        Set-RegistryValue "$appPath\Capabilities\FileAssociations" ".$extension" $progId
-        Set-RegistryValue "$appPath\SupportedTypes" ".$extension" ""
-        Set-RegistryValue "HKCU:\Software\Classes\.$extension\OpenWithProgids" $progId ""
-    }
-    foreach ($extension in $videoExtensions) {
-        $progId = $videoProgId
-        Set-RegistryValue "$appPath\Capabilities\FileAssociations" ".$extension" $progId
-        Set-RegistryValue "$appPath\SupportedTypes" ".$extension" ""
-        Set-RegistryValue "HKCU:\Software\Classes\.$extension\OpenWithProgids" $progId ""
-    }
-
-    $appPaths = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-image.exe"
-    Set-RegistryDefault $appPaths $executable
-    Set-RegistryValue $appPaths "Path" $root
-
+function Notify-ShellAssociationsChanged {
     if (-not ('DuckImageShellNotify' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
@@ -109,18 +71,81 @@ public static class DuckImageShellNotify {
 '@
     }
     [DuckImageShellNotify]::AssociationsChanged()
+}
+
+if ($Register) {
+    if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
+        throw "Duck Image executable was not found at $executable"
+    }
+    if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) {
+        throw "Duck Image icon was not found at $icon"
+    }
+
+    $executable = (Resolve-Path -LiteralPath $executable).Path
+    $icon = (Resolve-Path -LiteralPath $icon).Path
+    $root = Split-Path -Parent $executable
+    $openCommand = '"' + $executable + '" "%1"'
+    $iconLocation = '"' + $icon + '",0'
+    $exeIconLocation = '"' + $executable + '",0'
+
+    Remove-Item "HKCU:\Software\Classes\$imageProgId" -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item "HKCU:\Software\Classes\$videoProgId" -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $appPath -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $capabilitiesPath -Recurse -Force -ErrorAction SilentlyContinue
+
+    foreach ($entry in @(
+        @{ ProgId = $imageProgId; Label = "Duck Image image" },
+        @{ ProgId = $videoProgId; Label = "Duck Image video" }
+    )) {
+        $classPath = "HKCU:\Software\Classes\$($entry.ProgId)"
+        Set-RegistryDefault $classPath $entry.Label
+        Set-RegistryValue $classPath "FriendlyTypeName" $entry.Label
+        Set-RegistryDefault "$classPath\DefaultIcon" $iconLocation
+        Set-RegistryDefault "$classPath\shell\open\command" $openCommand
+    }
+
+    # Windows shows FriendlyAppName (or the executable's FileDescription
+    # version resource) in Open With and Default Apps instead of the raw exe name.
+    Set-RegistryDefault $appPath "Duck Image"
+    Set-RegistryValue $appPath "FriendlyAppName" "Duck Image"
+    Set-RegistryDefault "$appPath\DefaultIcon" $iconLocation
+    Set-RegistryDefault "$appPath\shell\open\command" $openCommand
+
+    Set-RegistryValue $capabilitiesPath "ApplicationName" "Duck Image"
+    Set-RegistryValue $capabilitiesPath "ApplicationDescription" "A fast, native image, GIF, and video viewer."
+    Set-RegistryValue $capabilitiesPath "ApplicationIcon" $exeIconLocation
+    Set-RegistryValue "HKCU:\Software\RegisteredApplications" $registeredAppName "Software\DuckImage\Capabilities"
+
+    foreach ($extension in $imageExtensions) {
+        Set-RegistryValue "$capabilitiesPath\FileAssociations" ".$extension" $imageProgId
+        Set-RegistryValue "$appPath\SupportedTypes" ".$extension" ""
+        Set-RegistryValue "HKCU:\Software\Classes\.$extension\OpenWithProgids" $imageProgId ""
+    }
+    foreach ($extension in $videoExtensions) {
+        Set-RegistryValue "$capabilitiesPath\FileAssociations" ".$extension" $videoProgId
+        Set-RegistryValue "$appPath\SupportedTypes" ".$extension" ""
+        Set-RegistryValue "HKCU:\Software\Classes\.$extension\OpenWithProgids" $videoProgId ""
+    }
+
+    Set-RegistryDefault $appPaths $executable
+    Set-RegistryValue $appPaths "Path" $root
+    Notify-ShellAssociationsChanged
     Write-Host "Duck Image was registered for this Windows account."
 } else {
     Remove-Item "HKCU:\Software\Classes\$imageProgId" -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item "HKCU:\Software\Classes\$videoProgId" -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item "HKCU:\Software\Classes\Applications\duck-image.exe" -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-image.exe" -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-ItemProperty "HKCU:\Software\RegisteredApplications" "Duck Image" -ErrorAction SilentlyContinue
+    Remove-Item $appPath -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $appPaths -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item "HKCU:\Software\DuckImage" -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-ItemProperty "HKCU:\Software\RegisteredApplications" $registeredAppName -ErrorAction SilentlyContinue
     foreach ($extension in $imageExtensions) {
         Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $imageProgId -ErrorAction SilentlyContinue
+        Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $videoProgId -ErrorAction SilentlyContinue
     }
     foreach ($extension in $videoExtensions) {
         Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $videoProgId -ErrorAction SilentlyContinue
+        Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $imageProgId -ErrorAction SilentlyContinue
     }
+    Notify-ShellAssociationsChanged
     Write-Host "Duck Image registration was removed for this Windows account."
 }

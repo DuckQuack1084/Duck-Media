@@ -14,8 +14,8 @@ Duck Image is a local desktop app: it has no accounts, telemetry, or background 
 - **Memory-conscious viewing**: large still images are released from the CPU after upload to the GPU and decoded again only when you copy, export, or resize them.
 - **Isolated viewer windows**: double-clicking or opening media in the gallery launches a separate viewer process, so multiple images/videos can be open side by side.
 - **Library tools**: sort by name/size/date, show in Explorer, Open with, move to Recycle Bin, and copy the file path.
-- **Settings and integration**: persistent settings/favorites/recents (`data\settings.json` next to the executable), optional Windows file-type registration (`tools\register-file-types.ps1`), default-app settings shortcut, and desktop background option.
-- **Per-user installer**: custom Rust setup stub with an embedded zlib payload; no admin rights required. Installs to `%LOCALAPPDATA%\Programs\Duck Image`, creates Desktop/Start Menu shortcuts, and registers an uninstall entry under `HKCU`.
+- **Settings and integration**: persistent settings/favorites/recents (`data\settings.json` next to the executable), optional Windows file-type registration (`tools\register-file-types.ps1`), **Set as default** shortcut for Duck Image's Windows Default Apps page, and desktop background option.
+- **Per-user installer**: custom Rust setup stub with an embedded zlib payload and a folder picker for the installation path; no admin rights required. Defaults to `%LOCALAPPDATA%\Programs\Duck Image`, creates Desktop/Start Menu shortcuts, optionally registers Duck Image for supported media (with a friendly `Duck Image` entry in Open With), opens Windows Default Apps so you can confirm it as the default, and registers an uninstall entry under `HKCU`.
 
 ## Requirements
 
@@ -43,6 +43,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1
 
 # Build the per-user installer .\Duck Image Setup.exe
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
+
+# Silent install to a custom folder (optional; default is %LOCALAPPDATA%\Programs\Duck Image)
+& ".\Duck Image Setup.exe" /S "/D=D:\Apps\Duck Image"
 
 # Launch the packaged app (the packaged launcher or duck-image.exe directly)
 .\Duck Image\Duck Image.cmd

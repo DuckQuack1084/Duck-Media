@@ -1639,13 +1639,13 @@ impl DuckApp {
         }
     }
 
-    pub fn register_file_types(&mut self) {
+    fn register_windows_file_types(&mut self) -> bool {
         let Some(script) = windows_integration_script() else {
             self.show_toast(
                 "The Windows registration helper is missing from this package.",
                 ToastKind::Error,
             );
-            return;
+            return false;
         };
         let result = Command::new("powershell.exe")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
@@ -1654,34 +1654,63 @@ impl DuckApp {
             .creation_flags(0x0800_0000)
             .output();
         match result {
-            Ok(output) if output.status.success() => self.show_toast(
-                "Duck Image is registered. Choose your defaults in Windows Settings.",
-                ToastKind::Success,
-            ),
+            Ok(output) if output.status.success() => true,
             Ok(output) => {
-                let error = String::from_utf8_lossy(&output.stderr);
+                let error = if output.stderr.is_empty() {
+                    String::from_utf8_lossy(&output.stdout)
+                } else {
+                    String::from_utf8_lossy(&output.stderr)
+                };
                 self.show_toast(
                     format!("Could not register Duck Image: {}", error.trim()),
                     ToastKind::Error,
                 );
+                false
             }
-            Err(error) => self.show_toast(
-                format!("Could not start Windows registration: {error}"),
-                ToastKind::Error,
-            ),
+            Err(error) => {
+                self.show_toast(
+                    format!("Could not start Windows registration: {error}"),
+                    ToastKind::Error,
+                );
+                false
+            }
         }
     }
 
-    pub fn open_default_app_settings(&mut self) {
-        let result = Command::new("explorer.exe")
-            .arg("ms-settings:defaultapps")
-            .creation_flags(0x0800_0000)
-            .spawn();
-        if let Err(error) = result {
+    pub fn register_file_types(&mut self) {
+        if self.register_windows_file_types() {
             self.show_toast(
-                format!("Could not open Windows app settings: {error}"),
-                ToastKind::Error,
+                "Duck Image is registered. Choose Set as default to pick it in Windows Settings.",
+                ToastKind::Success,
             );
+        }
+    }
+
+    /// Registers Duck Image and opens its per-user page in Windows Default Apps.
+    /// Windows 10/11 requires the user to confirm default associations in Settings.
+    pub fn set_as_default(&mut self) {
+        if !self.register_windows_file_types() {
+            return;
+        }
+        let uri = format!(
+            "ms-settings:defaultapps?registeredAppUser={}",
+            percent_encode("Duck Image")
+        );
+        match Command::new("explorer.exe")
+            .arg(uri)
+            .creation_flags(0x0800_0000)
+            .spawn()
+        {
+            Ok(_) => self.show_toast(
+                "Duck Image is registered. Set Duck Image as the default for images and videos in Windows Settings.",
+                ToastKind::Success,
+            ),
+            Err(error) => self.show_toast(
+                format!(
+                    "Duck Image is registered, but Windows Settings could not be opened: {error}"
+                ),
+                ToastKind::Error,
+            ),
         }
     }
 
@@ -2100,8 +2129,8 @@ mod tests {
     #[test]
     fn feedback_url_encoding_escapes_reserved_characters() {
         assert_eq!(
-            percent_encode("Duck Image 0.2.1? a&b=c\n"),
-            "Duck%20Image%200.2.1%3F%20a%26b%3Dc%0A"
+            percent_encode("Duck Image 0.2.2? a&b=c\n"),
+            "Duck%20Image%200.2.2%3F%20a%26b%3Dc%0A"
         );
         assert_eq!(percent_encode("a-b_c.d~"), "a-b_c.d~");
     }

@@ -162,7 +162,43 @@ Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninst
 Remove-Item -LiteralPath 'HKCU:\Software\Classes\DuckImage.Image' -Recurse -Force
 Remove-Item -LiteralPath 'HKCU:\Software\Classes\DuckImage.Video' -Recurse -Force
 Remove-Item -LiteralPath 'HKCU:\Software\Classes\Applications\duck-image.exe' -Recurse -Force
+Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-image.exe' -Recurse -Force
+Remove-Item -LiteralPath 'HKCU:\Software\DuckImage' -Recurse -Force
 Remove-ItemProperty -LiteralPath 'HKCU:\Software\RegisteredApplications' -Name 'Duck Image' -Force
+$classes = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes', $true)
+if ($null -ne $classes) {
+    foreach ($name in $classes.GetSubKeyNames()) {
+        if (-not $name.StartsWith('.')) { continue }
+        $openWith = $classes.OpenSubKey(($name + '\OpenWithProgids'), $true)
+        if ($null -eq $openWith) { continue }
+        try {
+            foreach ($value in @($openWith.GetValueNames())) {
+                if ($value -ieq 'DuckImage.Image' -or $value -ieq 'DuckImage.Video') {
+                    $openWith.DeleteValue($value, $false)
+                }
+            }
+        } finally {
+            $openWith.Dispose()
+        }
+    }
+    $classes.Dispose()
+}
+if (-not ('DuckImageShellNotify' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class DuckImageShellNotify {
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, int flags, IntPtr item1, IntPtr item2);
+
+    public static void AssociationsChanged() {
+        SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
+    }
+}
+'@
+}
+[DuckImageShellNotify]::AssociationsChanged()
 "#;
 
     let encoded = powershell::encode_command(script);
@@ -183,12 +219,35 @@ Remove-ItemProperty -LiteralPath 'HKCU:\Software\RegisteredApplications' -Name '
         .creation_flags(CREATE_NO_WINDOW)
         .status();
 
-    // Delete the rest of the install folder (including this uninstaller) after
-    // this process exits. A detached PowerShell does the cleanup so paths with
-    // spaces or apostrophes are passed safely without cmd.exe quoting rules.
+    // Delete only the files installed by Duck Image after this process exits.
+    // A detached PowerShell does the cleanup so paths with spaces or apostrophes
+    // are passed safely without cmd.exe quoting rules, and unrelated files in a
+    // user-selected installation folder are preserved.
     let escaped_install = install.replace('\'', "''");
     let cleanup = format!(
-        "Start-Sleep -Milliseconds 700\nRemove-Item -LiteralPath '{escaped_install}' -Recurse -Force -ErrorAction SilentlyContinue"
+        r#"Start-Sleep -Milliseconds 700
+$install = '{escaped_install}'
+$files = @(
+    'duck-image.exe',
+    'duck-image.ico',
+    'icons-LICENSE.txt',
+    'LICENSE.txt',
+    'Duck Image.cmd',
+    'unins000.exe',
+    'binaries\ffmpeg.exe',
+    'binaries\ffprobe.exe',
+    'binaries\FFmpeg-LICENSE.txt',
+    'tools\register-file-types.ps1',
+    'data\settings.json'
+)
+foreach ($relative in $files) {{
+    Remove-Item -LiteralPath (Join-Path $install $relative) -Force -ErrorAction SilentlyContinue
+}}
+foreach ($relative in @('data', 'binaries', 'tools', '')) {{
+    $target = if ($relative) {{ Join-Path $install $relative }} else {{ $install }}
+    Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+}}
+"#
     );
     let cleanup_encoded = powershell::encode_command(&cleanup);
     let _ = Command::new("powershell.exe")

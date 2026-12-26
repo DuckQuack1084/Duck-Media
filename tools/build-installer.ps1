@@ -2,6 +2,9 @@
 # packaged Duck Image folder (app + FFmpeg + icons + licenses + uninstaller).
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$version = (Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"' |
+    Select-Object -First 1).Matches[0].Groups[1].Value
+if (-not $version) { throw "Could not read the Duck Image version from Cargo.toml." }
 $env:RUSTUP_HOME = Join-Path $root ".rustup"
 $env:CARGO_HOME = Join-Path $root ".cargo"
 $env:TEMP = Join-Path $root ".build\temp"
@@ -38,11 +41,17 @@ $stub = Join-Path $work "duck-image-setup-stub.exe"
 Copy-Item (Join-Path $release "duck-image-setup.exe") $stub -Force
 . (Join-Path $PSScriptRoot "embed-icon.ps1")
 Embed-DuckIcon -Exe $stub -Icon (Join-Path $dist "duck-image.ico")
+Embed-DuckVersionInfo -Exe $stub -Version $version -Description "Duck Image Setup" -OriginalFilename "duck-image-setup.exe" -InternalName "duck-image-setup"
+
+$uninstaller = Join-Path $work "duck-uninstaller.exe"
+Copy-Item (Join-Path $release "duck-uninstaller.exe") $uninstaller -Force
+Embed-DuckIcon -Exe $uninstaller -Icon (Join-Path $dist "duck-image.ico")
+Embed-DuckVersionInfo -Exe $uninstaller -Version $version -Description "Duck Image Uninstaller" -OriginalFilename "duck-uninstaller.exe" -InternalName "duck-uninstaller"
 
 $output = Join-Path $root "Duck Image Setup.exe"
 & python (Join-Path $PSScriptRoot "package_installer.py") `
     --stub $stub `
-    --uninstaller (Join-Path $release "duck-uninstaller.exe") `
+    --uninstaller $uninstaller `
     --source $dist `
     --output $output
 if ($LASTEXITCODE -ne 0) { throw "Installer packaging failed." }
