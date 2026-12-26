@@ -1028,6 +1028,88 @@ pub fn toggle_switch(ui: &mut Ui, value: &mut bool) -> Response {
     response
 }
 
+/// Checkbox row used by the file-associations picker.
+pub fn checkbox(ui: &mut Ui, label: &str, checked: bool, width: f32) -> Response {
+    checkbox_state(ui, label, checked, false, width)
+}
+
+/// Draw a three-state checkbox; indeterminate represents a partial group selection.
+pub fn checkbox_state(ui: &mut Ui, label: &str, checked: bool, indeterminate: bool, width: f32) -> Response {
+    let theme = theme_of(ui);
+    let enabled = ui.is_enabled();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        if enabled && response.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(5), hover_color(theme));
+        }
+        let box_rect = egui::Rect::from_center_size(
+            Pos2::new(rect.left() + 13.0, rect.center().y),
+            vec2(16.0, 16.0),
+        );
+        let border = if checked || indeterminate {
+            accent_color(theme)
+        } else if enabled {
+            muted_text(theme)
+        } else {
+            subtle_text(theme).gamma_multiply(0.6)
+        };
+        if checked || indeterminate {
+            ui.painter()
+                .rect_filled(box_rect, CornerRadius::same(4), accent_color(theme));
+        } else {
+            ui.painter().rect_filled(
+                box_rect,
+                CornerRadius::same(4),
+                if enabled {
+                    field_color(theme)
+                } else {
+                    card_color(theme)
+                },
+            );
+        }
+        ui.painter().rect_stroke(
+            box_rect,
+            CornerRadius::same(4),
+            Stroke::new(1.0_f32, border),
+            StrokeKind::Inside,
+        );
+        if indeterminate {
+            ui.painter().line_segment(
+                [box_rect.center() - vec2(4.0, 0.0), box_rect.center() + vec2(4.0, 0.0)],
+                Stroke::new(2.0_f32, accent_ink(theme)),
+            );
+        } else if checked {
+            draw_icon(
+                ui.painter(),
+                Icon::Check,
+                box_rect.center(),
+                12.0,
+                accent_ink(theme),
+            );
+        }
+        let ink = if enabled {
+            text_color(theme)
+        } else {
+            subtle_text(theme).gamma_multiply(0.7)
+        };
+        let galley = ui.painter().layout_no_wrap(
+            label.to_owned(),
+            FontId::new(13.0, FontFamily::Proportional),
+            ink,
+        );
+        ui.painter().galley(
+            Pos2::new(rect.left() + 28.0, ink_centered_y(&galley, rect.center().y)),
+            galley,
+            ink,
+        );
+    }
+    if enabled && response.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    response
+}
+
 /// Accent-colored text link (used on the Settings page).
 pub fn link_button(ui: &mut Ui, label: &str) -> Response {
     let theme = theme_of(ui);

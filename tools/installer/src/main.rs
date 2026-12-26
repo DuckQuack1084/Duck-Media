@@ -33,7 +33,7 @@ use windows_sys::Win32::UI::Controls::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows_sys::Win32::UI::Shell::{
     BFFM_INITIALIZED, BFFM_SETSELECTIONW, BIF_EDITBOX, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS,
-    BROWSEINFOW, ILFree, SHBrowseForFolderW, SHGetPathFromIDListW,
+    BROWSEINFOW, ILFree, SHBrowseForFolderW, SHGetPathFromIDListW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -286,6 +286,15 @@ fn run(invocation: &Invocation) -> Result<(), String> {
         {
             progress.update(1.0, "Finishing installation…");
         }
+    }
+
+    // Older packages shipped this exact batch launcher. New shortcuts point to
+    // the executable directly; remove only the recognized legacy launcher.
+    let legacy_launcher = install_dir.join("Duck Image.cmd");
+    if let Ok(contents) = fs::read_to_string(&legacy_launcher)
+        && contents.replace("\r\n", "\n").trim() == "@echo off\nsetlocal\nstart \"\" \"%~dp0duck-image.exe\" %*"
+    {
+        let _ = fs::remove_file(legacy_launcher);
     }
 
     let script = setup_script(&install_dir, installed_bytes);
@@ -577,12 +586,24 @@ fn register_file_types(install_dir: &Path) -> Result<(), String> {
 }
 
 fn open_default_apps_settings() -> Result<(), String> {
-    Command::new("explorer.exe")
-        .arg("ms-settings:defaultapps?registeredAppUser=Duck%20Image")
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    let operation = wide("open");
+    let target = wide("ms-settings:defaultapps");
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1, // SW_SHOWNORMAL
+        )
+    };
+    let code = result as isize;
+    if code <= 32 {
+        Err(format!("ShellExecuteW failed with code {code}"))
+    } else {
+        Ok(())
+    }
 }
 
 fn run_powershell(script: &str) -> Result<(), String> {

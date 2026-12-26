@@ -28,7 +28,7 @@ jobs:
 
       - name: Archive portable build
         shell: powershell
-        run: Compress-Archive -Path 'Duck Image\*' -DestinationPath 'Duck Image-portable.zip' -Force
+        run: python tools\package_portable.py --source 'Duck Image' --output 'Duck Image-portable.zip'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -44,4 +44,5 @@ jobs:
           files: |
             Duck Image Setup.exe
             Duck Image-portable.zip
+          body_path: ${{ hashFiles(format('docs/releases/{0}.md', github.ref_name)) != '' && format('docs/releases/{0}.md', github.ref_name) || '' }}
           generate_release_notes: true

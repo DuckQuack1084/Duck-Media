@@ -448,6 +448,24 @@ pub fn load(path: &Path) -> Result<DecodedMedia, String> {
     }
 }
 
+/// Comparison is deliberately still-only; avoid decoding a whole animation
+/// merely to discover that it cannot be compared.
+pub fn load_compare_still(path: &Path) -> Result<RgbaImage, String> {
+    if classify(path) != Some(MediaKind::Image) {
+        return Err("Compare supports still images only.".into());
+    }
+    match library::extension(path).as_deref() {
+        Some("png") if is_apng(path)? => return Err("Animated PNGs are not supported in Compare.".into()),
+        Some("webp") if is_animated_webp(path)? => return Err("Animated WebP files are not supported in Compare.".into()),
+        _ => {}
+    }
+    let decoded = if library::uses_ffmpeg_image(path) { load_ffmpeg_still(path)? } else { load_still(path)? };
+    match decoded {
+        DecodedMedia::Still { pixels, .. } => Ok(pixels),
+        _ => Err("Compare supports still images only.".into()),
+    }
+}
+
 fn load_image(path: &Path) -> Result<DecodedMedia, String> {
     match library::extension(path).as_deref() {
         Some("gif") => return load_gif(path),

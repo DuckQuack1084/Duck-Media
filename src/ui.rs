@@ -36,6 +36,19 @@ pub fn draw(app: &mut DuckApp, ctx: &Context) {
                     draw_drop_overlay(app, ctx, ui, viewport);
                 });
         }
+        Page::Compare => {
+            let theme = app.preferences.theme;
+            let input_enabled = !app.help_open && !app.feedback_open && !app.resize_open && !app.delete_confirm_open && !app.preferences.show_sidebar;
+            let mut back = false;
+            egui::CentralPanel::default()
+                .frame(Frame::new().fill(theme::page_color(theme)).inner_margin(12))
+                .show(ctx, |ui| {
+                    if let Some(comparison) = &mut app.comparison {
+                        back = comparison.draw(ui, theme, input_enabled);
+                    } else { back = true; }
+                });
+            if back { app.leave_comparison(); }
+        }
         Page::Gallery => {
             pages::nav_rail(app, ctx);
             pages::gallery_page(app, ctx);

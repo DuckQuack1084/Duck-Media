@@ -20,7 +20,7 @@ if (-not (Test-Path $cargo)) {
 
 $dist = Join-Path $root "Duck Image"
 $required = @(
-    "duck-image.exe", "duck-image.ico", "icons-LICENSE.txt", "LICENSE.txt", "Duck Image.cmd",
+    "duck-image.exe", "duck-image.ico", "icons-LICENSE.txt", "LICENSE.txt",
     "binaries\ffmpeg.exe", "binaries\ffprobe.exe", "binaries\FFmpeg-LICENSE.txt",
     "tools\register-file-types.ps1"
 )

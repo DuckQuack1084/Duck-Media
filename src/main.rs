@@ -9,6 +9,8 @@ mod panels;
 mod theme;
 mod ui;
 mod video;
+mod watcher;
+mod compare;
 
 use app::DuckApp;
 use eframe::NativeOptions;

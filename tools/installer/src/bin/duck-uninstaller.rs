@@ -232,7 +232,7 @@ $files = @(
     'duck-image.ico',
     'icons-LICENSE.txt',
     'LICENSE.txt',
-    'Duck Image.cmd',
+    'Duck Image.cmd', # legacy file from v0.2.3 and earlier upgrades
     'unins000.exe',
     'binaries\ffmpeg.exe',
     'binaries\ffprobe.exe',

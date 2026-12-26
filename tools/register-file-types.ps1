@@ -1,22 +1,40 @@
 param(
     [switch]$Register,
-    [switch]$Unregister
+    [switch]$Unregister,
+    [string]$Extensions = "",
+    [switch]$Ensure,
+    [string]$Executable = ""
 )
 
 $ErrorActionPreference = "Stop"
+$extensionsProvided = $PSBoundParameters.ContainsKey('Extensions')
 $root = Split-Path -Parent $PSScriptRoot
 $packageRoot = Join-Path $root "Duck Image"
 if (-not (Test-Path (Join-Path $root "duck-image.exe") -PathType Leaf) -and
     (Test-Path (Join-Path $packageRoot "duck-image.exe") -PathType Leaf)) {
     $root = $packageRoot
 }
-$executable = Join-Path $root "duck-image.exe"
-$icon = Join-Path $root "duck-image.ico"
+$executable = if ($Executable) { $Executable } else { Join-Path $root "duck-image.exe" }
+$icon = Join-Path (Split-Path -Parent $executable) "duck-image.ico"
 if (-not ($Register -or $Unregister)) { $Register = $true }
 if ($Register -and $Unregister) { throw "Choose either -Register or -Unregister." }
 
 $imageExtensions = @("apng", "avif", "bmp", "dds", "dpx", "exr", "ff", "fit", "fits", "fts", "gif", "hdr", "heic", "heif", "ico", "j2k", "jfif", "jif", "jpe", "jpeg", "jpf", "jp2", "jpg", "jpx", "pam", "pbm", "pcx", "pgm", "png", "pnm", "ppm", "psd", "qoi", "ras", "sgi", "tga", "tif", "tiff", "webp", "xbm", "xpm")
 $videoExtensions = @("3g2", "3gp", "asf", "avi", "divx", "f4v", "flv", "m2t", "m2ts", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mts", "mxf", "ogv", "rm", "rmvb", "ts", "vob", "webm", "wmv")
+$allExtensions = @($imageExtensions + $videoExtensions)
+$selectedExtensions = [System.Collections.Generic.HashSet[string]]::new()
+if (-not $extensionsProvided -or [string]::IsNullOrWhiteSpace($Extensions)) {
+    foreach ($extension in $allExtensions) { [void]$selectedExtensions.Add($extension) }
+} elseif ($Extensions.Trim() -ne "__none__") {
+    foreach ($token in ($Extensions -split '[,\s;]+')) {
+        $extension = $token.Trim().TrimStart('.').ToLowerInvariant()
+        if ($extension -eq "") { continue }
+        if ($allExtensions -notcontains $extension) {
+            throw "Unsupported file extension: $token"
+        }
+        [void]$selectedExtensions.Add($extension)
+    }
+}
 $imageProgId = "DuckImage.Image"
 $videoProgId = "DuckImage.Video"
 $registeredAppName = "Duck Image"
@@ -88,10 +106,37 @@ if ($Register) {
     $iconLocation = '"' + $icon + '",0'
     $exeIconLocation = '"' + $executable + '",0'
 
+    if ($Ensure) {
+        $registered = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RegisteredApplications' -Name $registeredAppName -ErrorAction SilentlyContinue
+        $existing = Get-Item -LiteralPath "$capabilitiesPath\FileAssociations" -ErrorAction SilentlyContinue
+        $existingNames = if ($existing) { @($existing.GetValueNames()) } else { @() }
+        $matches = ($registered -eq 'Software\DuckImage\Capabilities') -and (@($existingNames).Count -eq $selectedExtensions.Count)
+        foreach ($extension in $selectedExtensions) {
+            $progId = if ($videoExtensions -contains $extension) { $videoProgId } else { $imageProgId }
+            if (-not $existing -or $existing.GetValue(".$extension") -ne $progId) { $matches = $false; break }
+            $openWith = Get-Item -LiteralPath "HKCU:\Software\Classes\.$extension\OpenWithProgids" -ErrorAction SilentlyContinue
+            if (-not $openWith -or $openWith.GetValueNames() -notcontains $progId) { $matches = $false; break }
+        }
+        foreach ($class in @("HKCU:\Software\Classes\$imageProgId", "HKCU:\Software\Classes\$videoProgId", $appPath)) {
+            $commandKey = Get-Item -LiteralPath "$class\shell\open\command" -ErrorAction SilentlyContinue
+            if (-not $commandKey -or $commandKey.GetValue('') -ne $openCommand) { $matches = $false; break }
+        }
+        if ($matches) {
+            Write-Host "Duck Image registration is already current."
+            return
+        }
+    }
+
     Remove-Item "HKCU:\Software\Classes\$imageProgId" -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item "HKCU:\Software\Classes\$videoProgId" -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $appPath -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $capabilitiesPath -Recurse -Force -ErrorAction SilentlyContinue
+
+    # Clear stale Duck Image Open With entries before applying the selection.
+    foreach ($extension in $allExtensions) {
+        Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $imageProgId -ErrorAction SilentlyContinue
+        Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $videoProgId -ErrorAction SilentlyContinue
+    }
 
     foreach ($entry in @(
         @{ ProgId = $imageProgId; Label = "Duck Image image" },
@@ -116,21 +161,18 @@ if ($Register) {
     Set-RegistryValue $capabilitiesPath "ApplicationIcon" $exeIconLocation
     Set-RegistryValue "HKCU:\Software\RegisteredApplications" $registeredAppName "Software\DuckImage\Capabilities"
 
-    foreach ($extension in $imageExtensions) {
-        Set-RegistryValue "$capabilitiesPath\FileAssociations" ".$extension" $imageProgId
+    foreach ($extension in $allExtensions) {
+        if (-not $selectedExtensions.Contains($extension)) { continue }
+        $progId = if ($videoExtensions -contains $extension) { $videoProgId } else { $imageProgId }
+        Set-RegistryValue "$capabilitiesPath\FileAssociations" ".$extension" $progId
         Set-RegistryValue "$appPath\SupportedTypes" ".$extension" ""
-        Set-RegistryValue "HKCU:\Software\Classes\.$extension\OpenWithProgids" $imageProgId ""
-    }
-    foreach ($extension in $videoExtensions) {
-        Set-RegistryValue "$capabilitiesPath\FileAssociations" ".$extension" $videoProgId
-        Set-RegistryValue "$appPath\SupportedTypes" ".$extension" ""
-        Set-RegistryValue "HKCU:\Software\Classes\.$extension\OpenWithProgids" $videoProgId ""
+        Set-RegistryValue "HKCU:\Software\Classes\.$extension\OpenWithProgids" $progId ""
     }
 
     Set-RegistryDefault $appPaths $executable
     Set-RegistryValue $appPaths "Path" $root
     Notify-ShellAssociationsChanged
-    Write-Host "Duck Image was registered for this Windows account."
+    Write-Host "Duck Image was registered for $($selectedExtensions.Count) selected file type(s) on this Windows account."
 } else {
     Remove-Item "HKCU:\Software\Classes\$imageProgId" -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item "HKCU:\Software\Classes\$videoProgId" -Recurse -Force -ErrorAction SilentlyContinue

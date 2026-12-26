@@ -31,10 +31,9 @@ $license = Get-ChildItem (Join-Path $root ".downloads") -Filter LICENSE -Recurse
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $license) { throw "The FFmpeg license could not be found in .downloads." }
 Copy-Item $license.FullName (Join-Path $dist "binaries\FFmpeg-LICENSE.txt") -Force
-$launcher = @"
-@echo off
-setlocal
-start "" "%~dp0duck-image.exe" %*
-"@
-Set-Content -LiteralPath (Join-Path $dist "Duck Image.cmd") -Value $launcher -Encoding ASCII
+# Remove the obsolete generated launcher from a previous package, not user data.
+$legacyLauncher = Join-Path $dist "Duck Image.cmd"
+if (Test-Path -LiteralPath $legacyLauncher -PathType Leaf) {
+    Remove-Item -LiteralPath $legacyLauncher -Force
+}
 Write-Host "Duck Image is ready in $dist"

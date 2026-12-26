@@ -1,4 +1,4 @@
-use crate::app::{DuckApp, GalleryDensity, GalleryFilter, Page};
+use crate::app::{DuckApp, GalleryDensity, GalleryFilter, Page, SettingsTab};
 use crate::library::{self, BackgroundChoice, LibraryEntry, MediaKind, SortOrder, ThemeChoice};
 use crate::media::LoadedMedia;
 use crate::panels;
@@ -749,6 +749,12 @@ fn gallery_header(app: &mut DuckApp, ui: &mut Ui, theme: ThemeChoice) {
                     app.exit_gallery_select();
                     return;
                 }
+                let can_compare = app.compare_selected_paths().is_some();
+                ui.add_enabled_ui(can_compare, |ui| {
+                    if gallery_action_pill(ui, "Compare", Some(Icon::LayoutGrid), "Compare exactly two still images (Ctrl+Shift+C)").clicked() {
+                        app.compare_selected();
+                    }
+                });
                 ui.add_enabled_ui(selected_count > 0, |ui| {
                     if gallery_action_pill(
                         ui,
@@ -1147,6 +1153,47 @@ fn gallery_tile(app: &mut DuckApp, ui: &mut Ui, entry: &LibraryEntry, size: Vec2
             app.open_in_new_window(&entry.path);
         }
     }
+    let path = entry.path.clone();
+    response.context_menu(|ui| {
+        ui.set_min_width(228.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        if theme::menu_icon_action(ui, Icon::Image, "Open in new window", "", true) {
+            app.open_in_new_window(&path);
+            ui.close();
+        }
+        let is_favorite = app.preferences.is_favorite(&path);
+        let favorite_label = if is_favorite {
+            "Remove from favorites"
+        } else {
+            "Add to favorites"
+        };
+        if theme::menu_action(ui, favorite_label, "", true) {
+            app.toggle_favorite_path(&path);
+            ui.close();
+        }
+        if theme::menu_action(ui, "Show in File Explorer", "", true) {
+            app.show_path_in_explorer(&path);
+            ui.close();
+        }
+        if theme::menu_action(ui, "Copy file path", "", true) {
+            app.copy_path_for(&path);
+            ui.close();
+        }
+        ui.separator();
+        let delete_label = if select_mode && app.gallery_selected.contains(&path) {
+            "Move selected to Recycle Bin..."
+        } else {
+            "Move to Recycle Bin..."
+        };
+        if theme::menu_action(ui, delete_label, "Del", true) {
+            if select_mode && app.gallery_selected.contains(&path) {
+                app.request_delete_selected();
+            } else {
+                app.request_delete_path(&path);
+            }
+            ui.close();
+        }
+    });
     response
 }
 
@@ -1398,6 +1445,732 @@ fn dropdown_row(
     chosen
 }
 
+fn settings_heading(
+    ui: &mut Ui,
+    theme: ThemeChoice,
+    icon: Icon,
+    title: &str,
+    description: &str,
+) {
+    let width = ui.available_width();
+    let (heading_rect, _) = ui.allocate_exact_size(vec2(width, 48.0), Sense::hover());
+    theme::draw_icon(
+        ui.painter(),
+        icon,
+        pos2(heading_rect.left() + 15.0, heading_rect.center().y),
+        28.0,
+        theme::text_color(theme),
+    );
+    ui.painter().text(
+        pos2(heading_rect.left() + 58.0, heading_rect.top() + 5.0),
+        Align2::LEFT_TOP,
+        title,
+        semibold(26.0),
+        theme::text_color(theme),
+    );
+    ui.add_space(4.0);
+    ui.add(
+        Label::new(
+            RichText::new(description)
+                .size(13.0)
+                .color(theme::muted_text(theme)),
+        )
+        .wrap(),
+    );
+    ui.add_space(16.0);
+}
+
+fn settings_nav_button(
+    ui: &mut Ui,
+    theme: ThemeChoice,
+    icon: Icon,
+    label: &str,
+    selected: bool,
+) -> Response {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        if selected {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(6),
+                theme::accent_tint(theme, 36),
+            );
+            ui.painter().rect_filled(
+                Rect::from_min_size(
+                    pos2(rect.left(), rect.center().y - 10.0),
+                    vec2(3.0, 20.0),
+                ),
+                CornerRadius::same(2),
+                theme::accent_color(theme),
+            );
+        } else if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(6), theme::hover_color(theme));
+        }
+        let ink = if selected {
+            theme::accent_color(theme)
+        } else {
+            theme::text_color(theme)
+        };
+        theme::draw_icon(
+            ui.painter(),
+            icon,
+            pos2(rect.left() + 21.0, rect.center().y),
+            17.0,
+            ink,
+        );
+        let galley = tilde_galley_size(ui, label, 13.5, ink);
+        ui.painter().galley(
+            pos2(
+                rect.left() + 40.0,
+                theme::ink_centered_y(&galley, rect.center().y),
+            ),
+            galley,
+            ink,
+        );
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settings_general_tab(
+    app: &mut DuckApp,
+    ui: &mut Ui,
+    theme: ThemeChoice,
+    new_theme: &mut ThemeChoice,
+    background: &mut BackgroundChoice,
+    filmstrip: &mut bool,
+    minimap: &mut bool,
+    pixel_grid: &mut bool,
+    seconds: &mut f32,
+) {
+    settings_heading(
+        ui,
+        theme,
+        Icon::Settings,
+        "General",
+        "Personalize Duck Image, playback, video tools, and app details.",
+    );
+
+    // Personalization
+    ui.label(
+        RichText::new("Personalization")
+            .size(14.0)
+            .strong()
+            .color(theme::text_color(theme)),
+    );
+    ui.add_space(8.0);
+    settings_card(ui, theme, |ui| {
+        settings_row(
+            ui,
+            theme,
+            Some(Icon::Palette),
+            "App theme",
+            "Select which app theme to display",
+            160.0,
+            32.0,
+            |ui| {
+                let label = match *new_theme {
+                    ThemeChoice::Dark => "Dark",
+                    ThemeChoice::Light => "Light",
+                };
+                let options = [
+                    ("Dark", *new_theme == ThemeChoice::Dark),
+                    ("Light", *new_theme == ThemeChoice::Light),
+                ];
+                if let Some(choice) = dropdown_row(ui, label, 118.0, &options) {
+                    *new_theme = if choice == 0 {
+                        ThemeChoice::Dark
+                    } else {
+                        ThemeChoice::Light
+                    };
+                }
+            },
+        );
+        settings_card_divider(ui, theme);
+        settings_row(
+            ui,
+            theme,
+            Some(Icon::Image),
+            "Canvas background",
+            "Choose the fill behind images, animations and videos",
+            190.0,
+            32.0,
+            |ui| {
+                let label = match *background {
+                    BackgroundChoice::Solid => "Solid",
+                    BackgroundChoice::Grid => "Subtle grid",
+                };
+                let options = [
+                    ("Solid", *background == BackgroundChoice::Solid),
+                    ("Subtle grid", *background == BackgroundChoice::Grid),
+                ];
+                if let Some(choice) = dropdown_row(ui, label, 148.0, &options) {
+                    *background = if choice == 0 {
+                        BackgroundChoice::Solid
+                    } else {
+                        BackgroundChoice::Grid
+                    };
+                }
+            },
+        );
+        settings_card_divider(ui, theme);
+        settings_row(
+            ui,
+            theme,
+            Some(Icon::Filmstrip),
+            "Filmstrip",
+            "Show the thumbnail strip below the viewer",
+            110.0,
+            22.0,
+            |ui| {
+                let _ = theme::toggle_switch(ui, filmstrip).changed();
+                ui.label(
+                    RichText::new(if *filmstrip { "On" } else { "Off" })
+                        .size(12.5)
+                        .color(theme::text_color(theme)),
+                );
+            },
+        );
+        settings_card_divider(ui, theme);
+        settings_row(
+            ui,
+            theme,
+            Some(Icon::Map),
+            "Minimap",
+            "Show a navigator when zoomed in",
+            110.0,
+            22.0,
+            |ui| {
+                let _ = theme::toggle_switch(ui, minimap).changed();
+                ui.label(
+                    RichText::new(if *minimap { "On" } else { "Off" })
+                        .size(12.5)
+                        .color(theme::text_color(theme)),
+                );
+            },
+        );
+        settings_card_divider(ui, theme);
+        settings_row(
+            ui,
+            theme,
+            Some(Icon::Grid),
+            "Pixel grid",
+            "Show pixel boundaries at high zoom",
+            110.0,
+            22.0,
+            |ui| {
+                let _ = theme::toggle_switch(ui, pixel_grid).changed();
+                ui.label(
+                    RichText::new(if *pixel_grid { "On" } else { "Off" })
+                        .size(12.5)
+                        .color(theme::text_color(theme)),
+                );
+            },
+        );
+    });
+
+    // Playback
+    ui.add_space(24.0);
+    ui.label(
+        RichText::new("Playback")
+            .size(14.0)
+            .strong()
+            .color(theme::text_color(theme)),
+    );
+    ui.add_space(8.0);
+    settings_card(ui, theme, |ui| {
+        settings_row(
+            ui,
+            theme,
+            Some(Icon::Slideshow),
+            "Slideshow speed",
+            "Seconds each photo stays on screen during a slideshow",
+            250.0,
+            24.0,
+            |ui| {
+                ui.label(
+                    RichText::new(format!("{:.0} sec", *seconds))
+                        .size(12.5)
+                        .color(theme::text_color(theme)),
+                );
+                theme::track_slider(
+                    ui,
+                    "duck-settings-slideshow",
+                    seconds,
+                    1.0..=30.0,
+                    190.0,
+                    false,
+                );
+            },
+        );
+    });
+
+    // Video
+    ui.add_space(24.0);
+    ui.label(
+        RichText::new("Video")
+            .size(14.0)
+            .strong()
+            .color(theme::text_color(theme)),
+    );
+    ui.add_space(8.0);
+    settings_card(ui, theme, |ui| {
+        let ffmpeg = video::find_tool("ffmpeg.exe").is_ok();
+        settings_row(
+            ui,
+            theme,
+            Some(Icon::Video),
+            "FFmpeg playback",
+            "Videos play locally with audio; use Export to save the current frame as PNG.",
+            120.0,
+            24.0,
+            |ui| {
+                let (status, color) = if ffmpeg {
+                    ("Ready", theme::success_text(theme))
+                } else {
+                    ("Missing", theme::error_text(theme))
+                };
+                ui.label(RichText::new(status).size(12.5).color(color));
+                let (dot_rect, _) =
+                    ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                ui.painter().circle_filled(dot_rect.center(), 4.0, color);
+            },
+        );
+    });
+
+    // Links
+    ui.add_space(20.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 22.0;
+        if theme::link_button(ui, "Get help").clicked() {
+            app.help_open = true;
+        }
+        if theme::link_button(ui, "Send feedback").clicked() {
+            app.open_feedback();
+        }
+    });
+
+    // About
+    ui.add_space(18.0);
+    ui.label(
+        RichText::new("About")
+            .size(14.0)
+            .strong()
+            .color(theme::text_color(theme)),
+    );
+    ui.add_space(8.0);
+    settings_card(ui, theme, |ui| {
+        let row_width = ui.available_width();
+        let (row_rect, _) = ui.allocate_exact_size(vec2(row_width, 74.0), Sense::hover());
+        theme::duck_logo(
+            ui.painter(),
+            pos2(row_rect.left() + 32.0, row_rect.center().y),
+            34.0,
+        );
+        ui.painter().text(
+            pos2(row_rect.left() + 62.0, row_rect.center().y - 17.0),
+            Align2::LEFT_TOP,
+            "Duck Image",
+            FontId::proportional(14.0),
+            theme::text_color(theme),
+        );
+        let description = format!(
+            "Version {} - A fast, private viewer for images, animations and videos on Windows.",
+            env!("CARGO_PKG_VERSION")
+        );
+        let galley = ui.painter().layout(
+            description,
+            FontId::proportional(11.5),
+            theme::muted_text(theme),
+            (row_width - 180.0).max(160.0),
+        );
+        ui.painter().galley(
+            pos2(
+                row_rect.left() + 62.0,
+                row_rect.center().y - 17.0 + 20.0,
+            ),
+            galley,
+            theme::muted_text(theme),
+        );
+        ui.painter().text(
+            pos2(row_rect.right() - 20.0, row_rect.center().y),
+            Align2::RIGHT_CENTER,
+            env!("CARGO_PKG_VERSION"),
+            FontId::proportional(12.0),
+            theme::muted_text(theme),
+        );
+    });
+}
+
+fn settings_slides_tab(ui: &mut Ui, theme: ThemeChoice, seconds: &mut f32) {
+    settings_heading(ui, theme, Icon::Slideshow, "Slides", "Choose how long each photo is displayed during a slideshow.");
+    ui.add_space(12.0);
+    settings_card(ui, theme, |ui| {
+        settings_row(
+            ui, theme, Some(Icon::Slideshow), "Slide duration",
+            "Seconds each photo stays on screen",
+            250.0, 24.0, |ui| {
+                ui.label(RichText::new(format!("{:.0} sec", *seconds)).size(12.5).color(theme::text_color(theme)));
+                theme::track_slider(ui, "duck-settings-slides-tab", seconds, 1.0..=30.0, 190.0, false);
+            },
+        );
+    });
+    ui.add_space(16.0);
+    ui.label(RichText::new("Start a slideshow from the Gallery or press Space while viewing an image.").color(theme::muted_text(theme)));
+}
+
+fn settings_associations_tab(app: &mut DuckApp, ui: &mut Ui, theme: ThemeChoice) {
+    settings_heading(
+        ui,
+        theme,
+        Icon::Link,
+        "File associations",
+        "Open the following image and video types with Duck Image by default. Windows asks you to confirm these choices.",
+    );
+
+    let mut selected = app.preferences.file_associations.clone();
+    let mut protection = app.preferences.association_protection;
+    let mut protection_changed = false;
+    let mut selection_changed = false;
+    let mut register_now = false;
+    let mut set_default_now = false;
+
+    let all_extensions = library::all_extensions();
+    let all_selected = all_extensions
+        .iter()
+        .all(|extension| selected.iter().any(|item| item.eq_ignore_ascii_case(extension)));
+    let selected_images = library::IMAGE_EXTENSIONS
+        .iter()
+        .filter(|extension| selected.iter().any(|item| item.eq_ignore_ascii_case(extension)))
+        .count();
+    let selected_videos = library::VIDEO_EXTENSIONS
+        .iter()
+        .filter(|extension| selected.iter().any(|item| item.eq_ignore_ascii_case(extension)))
+        .count();
+
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        if theme::primary_button(ui, "Set as default", Some(Icon::Monitor)).clicked() {
+            set_default_now = true;
+        }
+        if theme::secondary_button(ui, "Register selected").clicked() {
+            register_now = true;
+        }
+    });
+    ui.add_space(12.0);
+
+    settings_card(ui, theme, |ui| {
+        settings_row(
+            ui,
+            theme,
+            Some(Icon::Lock),
+            "Association protection",
+            "Re-apply the selected file associations each time Duck Image starts, keeping it listed in Open With and Default Apps.",
+            118.0,
+            22.0,
+            |ui| {
+                if theme::toggle_switch(ui, &mut protection).changed() {
+                    protection_changed = true;
+                }
+                ui.label(
+                    RichText::new(if protection { "On" } else { "Off" })
+                        .size(12.5)
+                        .color(theme::text_color(theme)),
+                );
+            },
+        );
+    });
+
+    ui.add_space(20.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("File types")
+                .size(14.0)
+                .strong()
+                .color(theme::text_color(theme)),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if theme::checkbox_state(ui, "Select all", all_selected, !all_selected && !selected.is_empty(), 124.0).clicked() {
+                if all_selected {
+                    selected.clear();
+                } else {
+                    selected = all_extensions.clone();
+                }
+                selection_changed = true;
+            }
+            ui.label(
+                RichText::new(format!(
+                    "{} of {} selected",
+                    selected_images + selected_videos,
+                    all_extensions.len()
+                ))
+                .size(12.5)
+                .color(theme::muted_text(theme)),
+            );
+        });
+    });
+    ui.add_space(8.0);
+
+    ui.label(
+        RichText::new(format!(
+            "Images & animations  {} / {}",
+            selected_images,
+            library::IMAGE_EXTENSIONS.len()
+        ))
+        .size(12.5)
+        .strong()
+        .color(theme::muted_text(theme)),
+    );
+    ui.add_space(6.0);
+    Frame::new()
+        .fill(theme::surface_color(theme))
+        .corner_radius(8)
+        .stroke(Stroke::new(1.0_f32, theme::border_color(theme)))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for extension in library::IMAGE_EXTENSIONS {
+                    let checked = selected
+                        .iter()
+                        .any(|item| item.eq_ignore_ascii_case(extension));
+                    if theme::checkbox(ui, &extension.to_ascii_uppercase(), checked, 90.0).clicked() {
+                        if checked {
+                            selected.retain(|item| !item.eq_ignore_ascii_case(extension));
+                        } else {
+                            selected.push((*extension).to_owned());
+                        }
+                        selection_changed = true;
+                    }
+                }
+            });
+        });
+
+    ui.add_space(14.0);
+    ui.label(
+        RichText::new(format!(
+            "Videos  {} / {}",
+            selected_videos,
+            library::VIDEO_EXTENSIONS.len()
+        ))
+        .size(12.5)
+        .strong()
+        .color(theme::muted_text(theme)),
+    );
+    ui.add_space(6.0);
+    Frame::new()
+        .fill(theme::surface_color(theme))
+        .corner_radius(8)
+        .stroke(Stroke::new(1.0_f32, theme::border_color(theme)))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for extension in library::VIDEO_EXTENSIONS {
+                    let checked = selected
+                        .iter()
+                        .any(|item| item.eq_ignore_ascii_case(extension));
+                    if theme::checkbox(ui, &extension.to_ascii_uppercase(), checked, 90.0).clicked() {
+                        if checked {
+                            selected.retain(|item| !item.eq_ignore_ascii_case(extension));
+                        } else {
+                            selected.push((*extension).to_owned());
+                        }
+                        selection_changed = true;
+                    }
+                }
+            });
+        });
+
+    ui.add_space(14.0);
+    ui.add(
+        Label::new(
+            RichText::new(
+                "Set as default checks and registers Duck Image for the checked types, then opens Windows Default Apps. Search for Duck Image there and confirm your selections. Registration applies to this Windows account only.",
+            )
+            .size(11.5)
+            .color(theme::muted_text(theme)),
+        )
+        .wrap(),
+    );
+    selected = library::normalize_extensions(&selected);
+    if selected != app.preferences.file_associations {
+        app.preferences.file_associations = selected;
+        selection_changed = true;
+    }
+    if protection_changed {
+        app.preferences.association_protection = protection;
+    }
+    if selection_changed || protection_changed {
+        app.save_preferences();
+    }
+    if set_default_now {
+        app.set_as_default();
+    } else if register_now {
+        app.register_file_types();
+    }
+}
+
+fn shortcut_card_row(ui: &mut Ui, theme: ThemeChoice, action: &str, keys: &str) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
+    let painter = ui.painter();
+    let action_width = (width - 190.0).max(120.0);
+    let action_galley = painter.layout(
+        action.to_owned(),
+        FontId::proportional(13.0),
+        theme::text_color(theme),
+        action_width,
+    );
+    painter.galley(
+        pos2(
+            rect.left() + 18.0,
+            theme::ink_centered_y(&action_galley, rect.center().y),
+        ),
+        action_galley,
+        theme::text_color(theme),
+    );
+    let key_galley = painter.layout_no_wrap(
+        keys.to_owned(),
+        semibold(12.0),
+        theme::accent_color(theme),
+    );
+    let pill_width = key_galley.size().x + 18.0;
+    let pill_rect = Rect::from_center_size(
+        pos2(rect.right() - 18.0 - pill_width * 0.5, rect.center().y),
+        vec2(pill_width, 24.0),
+    );
+    painter.rect_filled(
+        pill_rect,
+        CornerRadius::same(6),
+        theme::accent_tint(theme, 28),
+    );
+    painter.rect_stroke(
+        pill_rect,
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, theme::accent_color(theme).gamma_multiply(0.35)),
+        StrokeKind::Inside,
+    );
+    painter.galley(
+        pos2(
+            pill_rect.left() + 9.0,
+            theme::ink_centered_y(&key_galley, pill_rect.center().y),
+        ),
+        key_galley,
+        theme::accent_color(theme),
+    );
+}
+
+fn shortcut_group_card(ui: &mut Ui, theme: ThemeChoice, title: &str, rows: &[(&str, &str)]) {
+    Frame::new()
+        .fill(theme::surface_color(theme))
+        .corner_radius(8)
+        .stroke(Stroke::new(1.0_f32, theme::border_color(theme)))
+        .inner_margin(Margin::symmetric(0, 2))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let width = ui.available_width();
+            let (header_rect, _) = ui.allocate_exact_size(vec2(width, 34.0), Sense::hover());
+            ui.painter().text(
+                pos2(header_rect.left() + 18.0, header_rect.center().y),
+                Align2::LEFT_CENTER,
+                title,
+                semibold(11.5),
+                theme::muted_text(theme),
+            );
+            ui.painter().text(
+                pos2(header_rect.right() - 18.0, header_rect.center().y),
+                Align2::RIGHT_CENTER,
+                "SHORTCUTS",
+                semibold(11.5),
+                theme::muted_text(theme),
+            );
+            settings_card_divider(ui, theme);
+            for (index, (action, keys)) in rows.iter().enumerate() {
+                if index > 0 {
+                    settings_card_divider(ui, theme);
+                }
+                shortcut_card_row(ui, theme, action, keys);
+            }
+        });
+}
+
+fn settings_shortcuts_tab(ui: &mut Ui, theme: ThemeChoice) {
+    settings_heading(
+        ui,
+        theme,
+        Icon::Help,
+        "Shortcuts",
+        "Keyboard and mouse shortcuts for browsing, viewing, editing, and deleting files.",
+    );
+
+    let groups: [(&str, &[(&str, &str)]); 4] = [
+        (
+            "GENERAL",
+            &[
+                ("Open Settings Center", "F10"),
+                ("Keyboard shortcuts", "Shift + /"),
+                ("Browse folders", "B"),
+                ("Refresh folder", "F5"),
+                ("Close overlay or leave Settings", "Esc"),
+            ],
+        ),
+        (
+            "NAVIGATE",
+            &[
+                ("Open a file", "Ctrl + O"),
+                ("Open a folder", "Ctrl + Shift + O"),
+                ("Previous / next item", "Left / Right"),
+                ("First / last item", "Home / End"),
+                ("Play, pause, or start slideshow", "Space"),
+                ("Toggle filmstrip", "F"),
+                ("Toggle fullscreen in viewer", "F11"),
+            ],
+        ),
+        (
+            "VIEW AND EDIT",
+            &[
+                ("Zoom in / out", "+ / -"),
+                ("Fit / actual size", "0 / 1"),
+                ("Rotate clockwise / counterclockwise", "R / Shift + R"),
+                ("Flip horizontally / vertically", "H / V"),
+                ("Show info panel", "I"),
+                ("Toggle favorite", "S"),
+                ("Save a copy", "Ctrl + S"),
+                ("Copy current frame", "Ctrl + C"),
+                ("Copy file path", "Ctrl + L"),
+            ],
+        ),
+        (
+            "FILE AND DELETE",
+            &[
+                ("Delete current file (Recycle Bin)", "Del"),
+                ("Delete selected files in gallery select mode", "Del"),
+                ("Select all in gallery select mode", "Ctrl + A"),
+                ("Compare two selected still images", "Ctrl + Shift + C"),
+                ("Fit both comparison panes", "0"),
+                ("Open tile actions in gallery", "Right-click"),
+                ("Open media in a new window from gallery", "Click"),
+            ],
+        ),
+    ];
+    let header_width = ui.available_width();
+    let (header, _) = ui.allocate_exact_size(vec2(header_width, 30.0), Sense::hover());
+    ui.painter().text(pos2(header.left() + 18.0, header.center().y), Align2::LEFT_CENTER, "Features", semibold(13.0), theme::text_color(theme));
+    ui.painter().text(pos2(header.right() - 18.0, header.center().y), Align2::RIGHT_CENTER, "Shortcuts", semibold(13.0), theme::text_color(theme));
+    for (title, rows) in groups {
+        shortcut_group_card(ui, theme, title, rows);
+        ui.add_space(14.0);
+    }
+}
+
 pub fn settings_page(app: &mut DuckApp, ctx: &Context) {
     let theme = app.preferences.theme;
     let previous_theme = theme;
@@ -1415,352 +2188,143 @@ pub fn settings_page(app: &mut DuckApp, ctx: &Context) {
                 .inner_margin(Margin::ZERO),
         )
         .show(ctx, |ui| {
-            ScrollArea::vertical()
-                .id_salt("duck-settings-scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    let available = ui.available_width();
-                    let content_width = (available - 96.0).clamp(420.0, 920.0);
-                    let padding = ((available - content_width) * 0.5).max(36.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(padding);
-                        ui.vertical(|ui| {
-                            ui.set_width(content_width);
-                            ui.add_space(28.0);
+            let full = ui.max_rect();
+            let compact = full.width() < 760.0;
+            let sidebar_width = if compact { 164.0 } else { 218.0 };
+            let sidebar_rect = Rect::from_min_max(
+                full.min,
+                pos2(full.left() + sidebar_width, full.bottom()),
+            );
+            let content_rect = Rect::from_min_max(
+                pos2(sidebar_rect.right() + 1.0, full.top()),
+                full.max,
+            );
+            ui.painter()
+                .rect_filled(sidebar_rect, CornerRadius::ZERO, theme::panel_color(theme));
+            ui.painter().line_segment(
+                [
+                    pos2(sidebar_rect.right(), full.top()),
+                    pos2(sidebar_rect.right(), full.bottom()),
+                ],
+                Stroke::new(1.0_f32, theme::border_color(theme)),
+            );
 
-                            // Page heading.
-                            let (heading_rect, _) = ui.allocate_exact_size(
-                                vec2(content_width, 48.0),
-                                Sense::hover(),
-                            );
-                            theme::draw_icon(
-                                ui.painter(),
-                                Icon::Settings,
-                                pos2(heading_rect.left() + 15.0, heading_rect.center().y),
-                                28.0,
-                                theme::text_color(theme),
-                            );
-                            ui.painter().text(
-                                pos2(heading_rect.left() + 58.0, heading_rect.top() + 5.0),
-                                Align2::LEFT_TOP,
-                                "Settings",
-                                semibold(28.0),
-                                theme::text_color(theme),
-                            );
-                            ui.add_space(22.0);
+            let back_label = match app.settings_return {
+                Page::Viewer => "Back to viewer (Esc)",
+                Page::Compare => "Back to compare (Esc)",
+                _ => "Back to gallery (Esc)",
+            };
+            ui.scope_builder(
+                UiBuilder::new()
+                    .max_rect(sidebar_rect.shrink2(vec2(14.0, 22.0)))
+                    .layout(Layout::top_down(Align::Min)),
+                |ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                    if theme::secondary_button(ui, back_label).clicked() {
+                        app.leave_settings();
+                    }
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("Settings Center")
+                            .size(22.0)
+                            .strong()
+                            .color(theme::text_color(theme)),
+                    );
+                    ui.label(
+                        RichText::new("Manage Duck Image")
+                            .size(12.0)
+                            .color(theme::muted_text(theme)),
+                    );
+                    ui.add_space(12.0);
+                    if settings_nav_button(
+                        ui,
+                        theme,
+                        Icon::Settings,
+                        "General",
+                        app.settings_tab == SettingsTab::General,
+                    )
+                    .clicked()
+                    {
+                        app.settings_tab = SettingsTab::General;
+                    }
+                    if settings_nav_button(
+                        ui,
+                        theme,
+                        Icon::Link,
+                        "File associations",
+                        app.settings_tab == SettingsTab::FileAssociations,
+                    )
+                    .clicked()
+                    {
+                        app.settings_tab = SettingsTab::FileAssociations;
+                    }
+                    if settings_nav_button(
+                        ui,
+                        theme,
+                        Icon::Slideshow,
+                        "Slides",
+                        app.settings_tab == SettingsTab::Slides,
+                    ).clicked() {
+                        app.settings_tab = SettingsTab::Slides;
+                    }
+                    if settings_nav_button(
+                        ui,
+                        theme,
+                        Icon::Help,
+                        "Shortcuts",
+                        app.settings_tab == SettingsTab::Shortcuts,
+                    )
+                    .clicked()
+                    {
+                        app.settings_tab = SettingsTab::Shortcuts;
+                    }
+                },
+            );
 
-                            // Personalization
-                            ui.label(
-                                RichText::new("Personalization")
-                                    .size(14.0)
-                                    .strong()
-                                    .color(theme::text_color(theme)),
-                            );
-                            ui.add_space(8.0);
-                            settings_card(ui, theme, |ui| {
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Palette),
-                                    "App theme",
-                                    "Select which app theme to display",
-                                    160.0,
-                                    32.0,
-                                    |ui| {
-                                        let label = match new_theme {
-                                            ThemeChoice::Dark => "Dark",
-                                            ThemeChoice::Light => "Light",
-                                        };
-                                        let options = [
-                                            ("Dark", new_theme == ThemeChoice::Dark),
-                                            ("Light", new_theme == ThemeChoice::Light),
-                                        ];
-                                        if let Some(choice) = dropdown_row(ui, label, 118.0, &options)
-                                        {
-                                            new_theme = if choice == 0 {
-                                                ThemeChoice::Dark
-                                            } else {
-                                                ThemeChoice::Light
-                                            };
-                                        }
-                                    },
-                                );
-                                settings_card_divider(ui, theme);
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Image),
-                                    "Canvas background",
-                                    "Choose the fill behind images, animations and videos",
-                                    190.0,
-                                    32.0,
-                                    |ui| {
-                                        let label = match background {
-                                            BackgroundChoice::Solid => "Solid",
-                                            BackgroundChoice::Grid => "Subtle grid",
-                                        };
-                                        let options = [
-                                            ("Solid", background == BackgroundChoice::Solid),
-                                            ("Subtle grid", background == BackgroundChoice::Grid),
-                                        ];
-                                        if let Some(choice) = dropdown_row(ui, label, 148.0, &options)
-                                        {
-                                            background = if choice == 0 {
-                                                BackgroundChoice::Solid
-                                            } else {
-                                                BackgroundChoice::Grid
-                                            };
-                                        }
-                                    },
-                                );
-                                settings_card_divider(ui, theme);
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Filmstrip),
-                                    "Filmstrip",
-                                    "Show the thumbnail strip below the viewer",
-                                    110.0,
-                                    22.0,
-                                    |ui| {
-                                        if theme::toggle_switch(ui, &mut filmstrip).changed() {
-                                            let _ = &mut filmstrip;
-                                        }
-                                        ui.label(
-                                            RichText::new(if filmstrip { "On" } else { "Off" })
-                                                .size(12.5)
-                                                .color(theme::text_color(theme)),
-                                        );
-                                    },
-                                );
-                                settings_card_divider(ui, theme);
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Map),
-                                    "Minimap",
-                                    "Show a navigator when zoomed in",
-                                    110.0,
-                                    22.0,
-                                    |ui| {
-                                        let _ = theme::toggle_switch(ui, &mut minimap).changed();
-                                        ui.label(
-                                            RichText::new(if minimap { "On" } else { "Off" })
-                                                .size(12.5)
-                                                .color(theme::text_color(theme)),
-                                        );
-                                    },
-                                );
-                                settings_card_divider(ui, theme);
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Grid),
-                                    "Pixel grid",
-                                    "Show pixel boundaries at high zoom",
-                                    110.0,
-                                    22.0,
-                                    |ui| {
-                                        let _ = theme::toggle_switch(ui, &mut pixel_grid).changed();
-                                        ui.label(
-                                            RichText::new(if pixel_grid { "On" } else { "Off" })
-                                                .size(12.5)
-                                                .color(theme::text_color(theme)),
-                                        );
-                                    },
-                                );
-                            });
-
-                            // Playback
-                            ui.add_space(24.0);
-                            ui.label(
-                                RichText::new("Playback")
-                                    .size(14.0)
-                                    .strong()
-                                    .color(theme::text_color(theme)),
-                            );
-                            ui.add_space(8.0);
-                            settings_card(ui, theme, |ui| {
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Slideshow),
-                                    "Slideshow speed",
-                                    "Seconds each photo stays on screen during a slideshow",
-                                    250.0,
-                                    24.0,
-                                    |ui| {
-                                        ui.label(
-                                            RichText::new(format!("{seconds:.0} sec"))
-                                                .size(12.5)
-                                                .color(theme::text_color(theme)),
-                                        );
-                                        theme::track_slider(
-                                            ui,
-                                            "duck-settings-slideshow",
-                                            &mut seconds,
-                                            1.0..=30.0,
-                                            190.0,
-                                            false,
-                                        );
-                                    },
-                                );
-                            });
-
-                            // Windows integration
-                            ui.add_space(24.0);
-                            ui.label(
-                                RichText::new("Windows integration")
-                                    .size(14.0)
-                                    .strong()
-                                    .color(theme::text_color(theme)),
-                            );
-                            ui.add_space(8.0);
-                            settings_card(ui, theme, |ui| {
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Link),
-                                    "File associations",
-                                    "Register Duck Image for supported image, GIF and video types on this Windows account.",
-                                    196.0,
-                                    36.0,
-                                    |ui| {
-                                        if theme::primary_button(ui, "Register Duck Image", None)
-                                            .clicked()
-                                        {
-                                            app.register_file_types();
-                                        }
-                                    },
-                                );
-                                settings_card_divider(ui, theme);
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Monitor),
-                                    "Default apps",
-                                    "Register Duck Image, then open its Windows Default Apps page to choose it for supported media",
-                                    180.0,
-                                    36.0,
-                                    |ui| {
-                                        if theme::primary_button(ui, "Set as default", None)
-                                            .clicked()
-                                        {
-                                            app.set_as_default();
-                                        }
-                                    },
-                                );
-                            });
-
-                            // Video
-                            ui.add_space(24.0);
-                            ui.label(
-                                RichText::new("Video")
-                                    .size(14.0)
-                                    .strong()
-                                    .color(theme::text_color(theme)),
-                            );
-                            ui.add_space(8.0);
-                            settings_card(ui, theme, |ui| {
-                                let ffmpeg = video::find_tool("ffmpeg.exe").is_ok();
-                                settings_row(
-                                    ui,
-                                    theme,
-                                    Some(Icon::Video),
-                                    "FFmpeg playback",
-                                    "Videos play locally without audio; use Export to save the current frame as PNG.",
-                                    120.0,
-                                    24.0,
-                                    |ui| {
-                                        let (status, color) = if ffmpeg {
-                                            ("Ready", theme::success_text(theme))
-                                        } else {
-                                            ("Missing", theme::error_text(theme))
-                                        };
-                                        ui.label(
-                                            RichText::new(status)
-                                                .size(12.5)
-                                                .color(color),
-                                        );
-                                        let (dot_rect, _) = ui.allocate_exact_size(
-                                            vec2(10.0, 10.0),
-                                            Sense::hover(),
-                                        );
-                                        ui.painter().circle_filled(dot_rect.center(), 4.0, color);
-                                    },
-                                );
-                            });
-
-                            // Links
-                            ui.add_space(20.0);
+            ui.scope_builder(
+                UiBuilder::new()
+                    .max_rect(content_rect)
+                    .layout(Layout::top_down(Align::Min)),
+                |ui| {
+                    ui.set_clip_rect(content_rect);
+                    ScrollArea::vertical()
+                        .id_salt(format!("duck-settings-scroll-{:?}", app.settings_tab))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let available = ui.available_width();
+                            let content_width = (available - 72.0).clamp(340.0, 920.0);
+                            let padding = ((available - content_width) * 0.5).max(24.0);
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 22.0;
-                                if theme::link_button(ui, "Get help").clicked() {
-                                    app.help_open = true;
-                                }
-                                if theme::link_button(ui, "Send feedback").clicked() {
-                                    app.open_feedback();
-                                }
+                                ui.add_space(padding);
+                                ui.vertical(|ui| {
+                                    ui.set_width(content_width);
+                                    ui.add_space(26.0);
+                                    match app.settings_tab {
+                                        SettingsTab::General => settings_general_tab(
+                                            app,
+                                            ui,
+                                            theme,
+                                            &mut new_theme,
+                                            &mut background,
+                                            &mut filmstrip,
+                                            &mut minimap,
+                                            &mut pixel_grid,
+                                            &mut seconds,
+                                        ),
+                                        SettingsTab::FileAssociations => {
+                                            settings_associations_tab(app, ui, theme)
+                                        }
+                                        SettingsTab::Slides => settings_slides_tab(ui, theme, &mut seconds),
+                                        SettingsTab::Shortcuts => {
+                                            settings_shortcuts_tab(ui, theme)
+                                        }
+                                    }
+                                    ui.add_space(36.0);
+                                });
                             });
-
-                            // About
-                            ui.add_space(18.0);
-                            ui.label(
-                                RichText::new("About")
-                                    .size(14.0)
-                                    .strong()
-                                    .color(theme::text_color(theme)),
-                            );
-                            ui.add_space(8.0);
-                            settings_card(ui, theme, |ui| {
-                                let row_width = ui.available_width();
-                                let (row_rect, _) = ui.allocate_exact_size(
-                                    vec2(row_width, 74.0),
-                                    Sense::hover(),
-                                );
-                                theme::duck_logo(
-                                    ui.painter(),
-                                    pos2(row_rect.left() + 32.0, row_rect.center().y),
-                                    34.0,
-                                );
-                                ui.painter().text(
-                                    pos2(row_rect.left() + 62.0, row_rect.center().y - 17.0),
-                                    Align2::LEFT_TOP,
-                                    "Duck Image",
-                                    FontId::proportional(14.0),
-                                    theme::text_color(theme),
-                                );
-                                let description = format!(
-                                    "Version {} - A fast, private viewer for images, animations and videos on Windows.",
-                                    env!("CARGO_PKG_VERSION")
-                                );
-                                let galley = ui.painter().layout(
-                                    description,
-                                    FontId::proportional(11.5),
-                                    theme::muted_text(theme),
-                                    (row_width - 180.0).max(160.0),
-                                );
-                                ui.painter().galley(
-                                    pos2(
-                                        row_rect.left() + 62.0,
-                                        row_rect.center().y - 17.0 + 20.0,
-                                    ),
-                                    galley,
-                                    theme::muted_text(theme),
-                                );
-                                ui.painter().text(
-                                    pos2(row_rect.right() - 20.0, row_rect.center().y),
-                                    Align2::RIGHT_CENTER,
-                                    env!("CARGO_PKG_VERSION"),
-                                    FontId::proportional(12.0),
-                                    theme::muted_text(theme),
-                                );
-                            });
-
-                            ui.add_space(36.0);
                         });
-                    });
-                });
+                },
+            );
         });
 
     let changed = new_theme != previous_theme
@@ -1778,9 +2342,10 @@ pub fn settings_page(app: &mut DuckApp, ctx: &Context) {
     if theme_changed {
         app.set_theme(ctx, new_theme);
     } else if changed {
-        let _ = app.preferences.save();
+        app.save_preferences();
     }
 }
+
 
 // ---------------------------------------------------------------------------
 // Right-hand Info panel (viewer)

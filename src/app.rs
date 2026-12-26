@@ -8,7 +8,7 @@ use egui::{Context, IconData, Rect, Vec2};
 use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,16 @@ fn percent_encode(text: &str) -> String {
 pub enum Page {
     Gallery,
     Viewer,
+    Compare,
     Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    General,
+    FileAssociations,
+    Slides,
+    Shortcuts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,6 +315,9 @@ mod win32 {
 }
 
 pub struct DuckApp {
+    context: Context,
+    folder_watcher: Option<crate::watcher::FolderWatcher>,
+    pub comparison: Option<crate::compare::Comparison>,
     pub preferences: Preferences,
     pub entries: Vec<LibraryEntry>,
     pub folder: Option<PathBuf>,
@@ -325,6 +337,7 @@ pub struct DuckApp {
     pub delete_targets: Vec<PathBuf>,
     pub page: Page,
     pub settings_return: Page,
+    pub settings_tab: SettingsTab,
     pub favorites_only: bool,
     pub gallery_filter: GalleryFilter,
     pub gallery_density: GalleryDensity,
@@ -371,6 +384,9 @@ impl DuckApp {
         theme::apply(ctx, preferences.theme);
         let (media_sender, media_responses) = media::start_worker();
         let mut app = Self {
+            context: ctx.clone(),
+            folder_watcher: None,
+            comparison: None,
             preferences,
             entries: Vec::new(),
             folder: None,
@@ -390,6 +406,7 @@ impl DuckApp {
             delete_targets: Vec::new(),
             page: Page::Gallery,
             settings_return: Page::Gallery,
+            settings_tab: SettingsTab::General,
             favorites_only: false,
             gallery_filter: GalleryFilter::All,
             gallery_density: GalleryDensity::Large,
@@ -429,6 +446,7 @@ impl DuckApp {
         };
         // The navigation drawer is an overlay, never restored open on launch.
         app.preferences.show_sidebar = false;
+        app.reapply_file_associations_on_startup();
         if let Some(path) = initial_paths.into_iter().find(|path| path.exists()) {
             if path.is_dir() {
                 app.open_folder(path);
@@ -450,7 +468,11 @@ impl DuckApp {
         self.handle_shortcuts(ctx);
         self.handle_dropped_files(ctx);
         self.poll_media_loader(ctx);
+        self.poll_folder_watcher();
         self.poll_thumbnails(ctx);
+        if let Some(comparison) = &mut self.comparison {
+            comparison.poll(ctx);
+        }
         self.update_slideshow();
         self.apply_pending_snap(ctx);
         if let Some(media) = &mut self.media {
@@ -560,6 +582,7 @@ impl DuckApp {
             self.show_toast(error, ToastKind::Error);
             return;
         }
+        self.comparison = None;
         self.preferences.last_directory = Some(folder);
         self.save_preferences();
         self.normalize_gallery_selection();
@@ -571,8 +594,9 @@ impl DuckApp {
     pub fn set_folder(&mut self, folder: PathBuf) -> Result<(), String> {
         let mut entries = library::scan_directory(&folder)?;
         library::sort_entries(&mut entries, self.preferences.sort_order);
+        self.folder_watcher = crate::watcher::FolderWatcher::start(folder.clone(), entries.clone(), self.context.clone());
         self.folder = Some(folder);
-        self.entries = entries;
+        self.apply_library_entries(entries);
         self.search.clear();
         Ok(())
     }
@@ -584,8 +608,38 @@ impl DuckApp {
         };
         let mut entries = library::scan_directory(&folder)?;
         library::sort_entries(&mut entries, self.preferences.sort_order);
-        self.entries = entries;
+        // Discard queued snapshots taken before this manual rescan.
+        self.folder_watcher = crate::watcher::FolderWatcher::start(folder, entries.clone(), self.context.clone());
+        self.apply_library_entries(entries);
         Ok(())
+    }
+
+    fn poll_folder_watcher(&mut self) {
+        if let Some(mut entries) = self.folder_watcher.as_ref().and_then(|watcher| watcher.poll()) {
+            library::sort_entries(&mut entries, self.preferences.sort_order);
+            self.apply_library_entries(entries);
+        }
+    }
+
+    fn apply_library_entries(&mut self, entries: Vec<LibraryEntry>) {
+        let next: HashMap<&Path, &LibraryEntry> = entries.iter().map(|entry| (entry.path.as_path(), entry)).collect();
+        let previous: HashSet<&Path> = self.entries.iter().map(|entry| entry.path.as_path()).collect();
+        let mut changed: Vec<PathBuf> = self.entries.iter()
+            .filter(|old| next.get(old.path.as_path()).is_none_or(|new| *new != *old))
+            .map(|old| old.path.clone()).collect();
+        changed.extend(entries.iter().filter(|entry| !previous.contains(entry.path.as_path())).map(|entry| entry.path.clone()));
+        for path in &changed {
+            self.thumbnail_textures.remove(path);
+            self.thumbnail_last_used.remove(path);
+            self.thumbnail_worker.forget(path);
+        }
+        if let Some(comparison) = &mut self.comparison
+            && changed.iter().any(|path| comparison.contains_path(path))
+        {
+            comparison.reload(&self.context);
+        }
+        self.entries = entries;
+        self.normalize_gallery_selection();
     }
 
     pub fn refresh_library(&mut self) {
@@ -649,6 +703,7 @@ impl DuckApp {
             }
             self.preferences.last_directory = Some(parent.to_path_buf());
         }
+        self.comparison = None;
         self.stop_slideshow();
         self.load_generation += 1;
         self.loading = true;
@@ -821,6 +876,7 @@ impl DuckApp {
 
     /// Switches to the Gallery (or Favorites view) and closes transient overlays.
     pub fn show_gallery(&mut self, favorites_only: bool) {
+        self.comparison = None;
         self.favorites_only = favorites_only;
         self.page = Page::Gallery;
         self.preferences.show_sidebar = false;
@@ -834,6 +890,7 @@ impl DuckApp {
         }
         if self.page != Page::Settings {
             self.settings_return = self.page;
+            self.settings_tab = SettingsTab::General;
         }
         self.page = Page::Settings;
         self.preferences.show_sidebar = false;
@@ -842,13 +899,14 @@ impl DuckApp {
         self.feedback_open = false;
         self.rename_edit = false;
         self.stop_slideshow();
-        self.exit_gallery_select();
+        if self.settings_return != Page::Compare { self.exit_gallery_select(); }
     }
 
     pub fn leave_settings(&mut self) {
         if self.page == Page::Settings {
             self.page = match self.settings_return {
                 Page::Viewer => Page::Viewer,
+                Page::Compare if self.comparison.is_some() => Page::Compare,
                 _ => Page::Gallery,
             };
             self.settings_return = Page::Gallery;
@@ -892,6 +950,39 @@ impl DuckApp {
                 self.gallery_selected.insert(entry.path.clone());
             }
         }
+    }
+
+    pub fn compare_selected_paths(&self) -> Option<[PathBuf; 2]> {
+        if self.gallery_selected.len() != 2 { return None; }
+        // Use current displayed sort order, never HashSet iteration order.
+        let paths: Vec<PathBuf> = self.gallery_indices().into_iter()
+            .filter_map(|index| self.entries.get(index))
+            .filter(|entry| self.gallery_selected.contains(&entry.path))
+            .map(|entry| entry.path.clone()).collect();
+        if paths.len() != 2 || paths.iter().any(|path| !crate::compare::supports_path(path)) { return None; }
+        paths.try_into().ok()
+    }
+
+    pub fn compare_selected(&mut self) {
+        let Some(paths) = self.compare_selected_paths() else {
+            self.show_toast("Select exactly two still images to compare.", ToastKind::Info);
+            return;
+        };
+        self.stop_slideshow();
+        self.media = None;
+        self.loading = false;
+        self.load_generation += 1;
+        self.info_open = false;
+        self.rename_edit = false;
+        self.preferences.show_sidebar = false;
+        self.comparison = Some(crate::compare::Comparison::new(paths, &self.context));
+        self.page = Page::Compare;
+    }
+
+    pub fn leave_comparison(&mut self) {
+        self.comparison = None;
+        self.page = Page::Gallery;
+        self.normalize_gallery_selection();
     }
 
     pub fn start_slideshow_from_gallery(&mut self) {
@@ -1015,16 +1106,20 @@ impl DuckApp {
     }
 
     pub fn copy_path(&mut self) {
-        if let Some(path) = &self.current_path {
-            match arboard::Clipboard::new()
-                .and_then(|mut clipboard| clipboard.set_text(Preferences::display_path(path)))
-            {
-                Ok(()) => self.show_toast("File path copied.", ToastKind::Success),
-                Err(error) => self.show_toast(
-                    format!("Could not copy the path: {error}"),
-                    ToastKind::Error,
-                ),
-            }
+        if let Some(path) = self.current_path.clone() {
+            self.copy_path_for(&path);
+        }
+    }
+
+    pub fn copy_path_for(&mut self, path: &Path) {
+        match arboard::Clipboard::new()
+            .and_then(|mut clipboard| clipboard.set_text(Preferences::display_path(path)))
+        {
+            Ok(()) => self.show_toast("File path copied.", ToastKind::Success),
+            Err(error) => self.show_toast(
+                format!("Could not copy the path: {error}"),
+                ToastKind::Error,
+            ),
         }
     }
 
@@ -1058,120 +1153,126 @@ impl DuckApp {
 
     pub fn show_in_explorer(&self) {
         if let Some(path) = &self.current_path {
-            let argument = format!("/select,{}", Preferences::display_path(path));
-            let _ = Command::new("explorer.exe").arg(argument).spawn();
+            self.show_path_in_explorer(path);
         } else if let Some(folder) = &self.folder {
             let _ = Command::new("explorer.exe").arg(folder).spawn();
         }
     }
 
+    pub fn show_path_in_explorer(&self, path: &Path) {
+        let argument = format!("/select,{}", Preferences::display_path(path));
+        let _ = Command::new("explorer.exe").arg(argument).spawn();
+    }
+
     pub fn toggle_favorite(&mut self) {
         if let Some(path) = self.current_path.clone() {
-            let added = self.preferences.toggle_favorite(&path);
-            self.save_preferences();
-            self.show_toast(
-                if added {
-                    "Added to favorites"
-                } else {
-                    "Removed from favorites"
-                },
-                ToastKind::Success,
-            );
+            self.toggle_favorite_path(&path);
         }
+    }
+
+    pub fn toggle_favorite_path(&mut self, path: &Path) {
+        let added = self.preferences.toggle_favorite(path);
+        self.save_preferences();
+        self.show_toast(
+            if added {
+                "Added to favorites"
+            } else {
+                "Removed from favorites"
+            },
+            ToastKind::Success,
+        );
     }
 
     pub fn request_delete_current(&mut self) {
         if let Some(path) = self.current_path.clone() {
-            self.delete_targets = vec![path];
-            self.delete_confirm_open = true;
+            self.request_delete_path(&path);
         }
     }
 
+    pub fn request_delete_path(&mut self, path: &Path) {
+        if self.delete_confirm_open { return; }
+        self.stop_slideshow();
+        self.delete_targets = vec![path.to_path_buf()];
+        self.delete_confirm_open = true;
+    }
+
     pub fn request_delete_selected(&mut self) {
-        if self.gallery_selected.is_empty() {
+        if self.gallery_selected.is_empty() || self.delete_confirm_open {
             return;
         }
+        self.stop_slideshow();
         self.delete_targets = self.gallery_selected.iter().cloned().collect();
         self.delete_confirm_open = true;
     }
 
     pub fn delete_targets_to_recycle_bin(&mut self) {
-        let mut targets = std::mem::take(&mut self.delete_targets);
+        // Only operate on the exact paths shown in the confirmation dialog.
+        let targets = std::mem::take(&mut self.delete_targets);
+        self.delete_confirm_open = false;
         if targets.is_empty() {
-            if let Some(path) = self.current_path.clone() {
-                targets.push(path);
-            } else {
-                return;
+            return;
+        }
+        let mut deleted = Vec::new();
+        let mut failures = Vec::new();
+        for path in targets {
+            let result = recycle_file(&path);
+            match result {
+                Ok(()) => deleted.push(path),
+                Err(error) => failures.push(error),
             }
         }
-        let escaped = targets
-            .iter()
-            .map(|path| format!("'{}'", path.display().to_string().replace('\'', "''")))
-            .collect::<Vec<_>>()
-            .join(",");
-        let script = format!(
-            "$ErrorActionPreference='Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; foreach ($p in @({escaped})) {{ [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }}"
-        );
-        let result = Command::new("powershell.exe")
-            .args(["-NoProfile", "-Command", &script])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
-        match result {
-            Ok(output) if output.status.success() => {
-                self.delete_confirm_open = false;
-                let current_deleted = self
-                    .current_path
-                    .as_ref()
-                    .is_some_and(|current| targets.iter().any(|path| path == current));
-                for path in &targets {
-                    self.gallery_selected.remove(path);
-                    self.preferences.recent_files.retain(|item| item != path);
-                    self.preferences.favorites.remove(path);
-                }
-                if current_deleted {
-                    self.media = None;
-                    self.current_path = None;
-                    self.info_open = false;
-                    self.rename_edit = false;
-                    self.loading = false;
-                    self.load_generation += 1;
-                }
-                self.prune_gallery_selection();
-                self.save_preferences();
-                if let Err(error) = self.rescan_library() {
-                    self.show_toast(format!("Deleted, but could not refresh the folder: {error}"), ToastKind::Error);
-                    return;
-                }
-                if current_deleted && self.page == Page::Viewer {
-                    if self.entries.is_empty() {
-                        self.page = Page::Gallery;
-                    } else {
-                        self.select_index(0);
-                    }
-                }
-                if self.gallery_select_mode && self.gallery_selected.is_empty() {
-                    self.exit_gallery_select();
-                }
-                let count = targets.len();
-                self.show_toast(
-                    if count == 1 {
-                        "Moved to Recycle Bin".to_owned()
-                    } else {
-                        format!("Moved {count} items to the Recycle Bin")
-                    },
-                    ToastKind::Success,
-                );
+        let current_deleted = self
+            .current_path
+            .as_ref()
+            .is_some_and(|current| deleted.iter().any(|path| path == current));
+        for path in &deleted {
+            self.gallery_selected.remove(path);
+            self.preferences.recent_files.retain(|item| item != path);
+            self.preferences.favorites.remove(path);
+            self.thumbnail_textures.remove(path);
+            self.thumbnail_last_used.remove(path);
+            self.thumbnail_worker.forget(path);
+        }
+        if current_deleted {
+            self.media = None;
+            self.current_path = None;
+            self.info_open = false;
+            self.rename_edit = false;
+            self.loading = false;
+            self.load_generation += 1;
+        }
+        if !deleted.is_empty() {
+            self.save_preferences();
+            if let Err(error) = self.rescan_library() {
+                failures.push(format!("Could not refresh the folder: {error}"));
             }
-            Ok(output) => {
-                let err = String::from_utf8_lossy(&output.stderr);
-                self.show_toast(
-                    format!("Could not delete file: {}", err.trim()),
-                    ToastKind::Error,
-                );
+            self.prune_gallery_selection();
+            if current_deleted && self.page == Page::Viewer {
+                if self.entries.is_empty() {
+                    self.page = Page::Gallery;
+                } else {
+                    self.select_index(0);
+                }
             }
-            Err(error) => {
-                self.show_toast(format!("Could not delete file: {error}"), ToastKind::Error);
+            if self.gallery_select_mode && self.gallery_selected.is_empty() {
+                self.exit_gallery_select();
             }
+        }
+        let count = deleted.len();
+        if let Some(error) = failures.first() {
+            self.show_toast(
+                format!("Moved {count} item(s) to Recycle Bin; some actions failed: {error}"),
+                ToastKind::Error,
+            );
+        } else {
+            self.show_toast(
+                if count == 1 {
+                    "Moved to Recycle Bin".to_owned()
+                } else {
+                    format!("Moved {count} items to the Recycle Bin")
+                },
+                ToastKind::Success,
+            );
         }
     }
 
@@ -1639,7 +1740,31 @@ impl DuckApp {
         }
     }
 
-    fn register_windows_file_types(&mut self) -> bool {
+    fn reapply_file_associations_on_startup(&self) {
+        if !self.preferences.association_protection {
+            return;
+        }
+        let Some(script) = windows_integration_script() else {
+            return;
+        };
+        let Ok(executable) = std::env::current_exe() else { return; };
+        let _ = Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(script)
+            .arg("-Register")
+            .arg("-Ensure")
+            .arg("-Executable")
+            .arg(executable)
+            .arg("-Extensions")
+            .arg(self.preferences.extensions_argument())
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+
+    fn register_windows_file_types(&mut self, ensure: bool) -> bool {
         let Some(script) = windows_integration_script() else {
             self.show_toast(
                 "The Windows registration helper is missing from this package.",
@@ -1647,10 +1772,21 @@ impl DuckApp {
             );
             return false;
         };
-        let result = Command::new("powershell.exe")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        let executable = match std::env::current_exe() {
+            Ok(path) => path,
+            Err(error) => {
+                self.show_toast(format!("Could not find Duck Image executable: {error}"), ToastKind::Error);
+                return false;
+            }
+        };
+        let mut command = Command::new("powershell.exe");
+        command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(script)
-            .arg("-Register")
+            .arg("-Register");
+        if ensure { command.arg("-Ensure"); }
+        let result = command.arg("-Executable").arg(executable)
+            .arg("-Extensions")
+            .arg(self.preferences.extensions_argument())
             .creation_flags(0x0800_0000)
             .output();
         match result {
@@ -1678,31 +1814,41 @@ impl DuckApp {
     }
 
     pub fn register_file_types(&mut self) {
-        if self.register_windows_file_types() {
+        if !self.register_windows_file_types(false) {
+            return;
+        }
+        let count = self.preferences.file_associations.len();
+        if count == 0 {
             self.show_toast(
-                "Duck Image is registered. Choose Set as default to pick it in Windows Settings.",
+                "Duck Image app registration updated. No file types are selected.",
+                ToastKind::Info,
+            );
+        } else {
+            self.show_toast(
+                format!(
+                    "Duck Image is registered for {count} file type{}. Choose Set as default to pick it in Windows Settings.",
+                    if count == 1 { "" } else { "s" }
+                ),
                 ToastKind::Success,
             );
         }
     }
 
-    /// Registers Duck Image and opens its per-user page in Windows Default Apps.
-    /// Windows 10/11 requires the user to confirm default associations in Settings.
+    /// Registers the selected file types and opens Duck Image's per-user page
+    /// in Windows Default Apps. Windows 10/11 requires the user's confirmation.
     pub fn set_as_default(&mut self) {
-        if !self.register_windows_file_types() {
+        if self.preferences.file_associations.is_empty() {
+            self.show_toast("Select at least one file type before setting Duck Image as default.", ToastKind::Info);
             return;
         }
-        let uri = format!(
-            "ms-settings:defaultapps?registeredAppUser={}",
-            percent_encode("Duck Image")
-        );
-        match Command::new("explorer.exe")
-            .arg(uri)
-            .creation_flags(0x0800_0000)
-            .spawn()
-        {
-            Ok(_) => self.show_toast(
-                "Duck Image is registered. Set Duck Image as the default for images and videos in Windows Settings.",
+        if !self.register_windows_file_types(true) {
+            return;
+        }
+        // The plain Default Apps URI works on Windows 10 and 11; unsupported
+        // per-app query strings can be treated as filesystem paths by the shell.
+        match open_windows_settings_uri("ms-settings:defaultapps") {
+            Ok(()) => self.show_toast(
+                "Duck Image is registered. Search for Duck Image in Windows Default Apps, then confirm the selected file types.",
                 ToastKind::Success,
             ),
             Err(error) => self.show_toast(
@@ -1879,6 +2025,8 @@ impl DuckApp {
                 self.info_open = false;
             } else if self.page == Page::Settings {
                 self.leave_settings();
+            } else if self.page == Page::Compare {
+                self.leave_comparison();
             } else if self.gallery_select_mode {
                 self.exit_gallery_select();
             } else if !popup_open && self.preferences.show_sidebar {
@@ -1902,6 +2050,12 @@ impl DuckApp {
             }
             return;
         }
+        if pressed(egui::Key::F10) {
+            if self.page != Page::Settings {
+                self.open_settings(ctx);
+            }
+            return;
+        }
         if pressed(egui::Key::F11) && (self.page == Page::Viewer || self.fullscreen) {
             self.set_fullscreen(ctx, !self.fullscreen);
             return;
@@ -1911,6 +2065,14 @@ impl DuckApp {
             return;
         }
         if editing {
+            return;
+        }
+        if self.page == Page::Compare {
+            if let Some(comparison) = &mut self.comparison {
+                if pressed(egui::Key::Num0) { comparison.reset(); }
+                if pressed(egui::Key::Plus) || pressed(egui::Key::Equals) { comparison.step_zoom(1.2); }
+                if pressed(egui::Key::Minus) { comparison.step_zoom(1.0 / 1.2); }
+            }
             return;
         }
         if control && !alt {
@@ -1948,6 +2110,10 @@ impl DuckApp {
             return;
         }
         if self.page == Page::Gallery {
+            if self.gallery_select_mode && control && shift && pressed(egui::Key::C) {
+                self.compare_selected();
+                return;
+            }
             if self.gallery_select_mode
                 && !control
                 && pressed(egui::Key::Delete)
@@ -2002,7 +2168,7 @@ impl DuckApp {
         }
     }
 
-    fn save_preferences(&mut self) {
+    pub fn save_preferences(&mut self) {
         if let Err(error) = self.preferences.save() {
             self.show_toast(
                 format!("Could not save preferences: {error}"),
@@ -2103,6 +2269,72 @@ fn windows_integration_script() -> Option<PathBuf> {
         .join("tools")
         .join("register-file-types.ps1");
     development.is_file().then_some(development)
+}
+
+/// Recycle exactly one confirmed file, reporting errors independently for a batch.
+fn recycle_file(path: &Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("The file no longer exists: {}", path.display()));
+    }
+    // Pass the path as data rather than interpolating it into PowerShell code.
+    let script = "$ErrorActionPreference='Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:DUCK_IMAGE_DELETE_PATH, 'AllDialogs', 'SendToRecycleBin')";
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("DUCK_IMAGE_DELETE_PATH", library::Preferences::display_path(path))
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+    }
+    if path.exists() {
+        return Err("Windows did not move the requested file.".to_owned());
+    }
+    Ok(())
+}
+
+/// Opens a Windows URI (such as `ms-settings:defaultapps`) through the shell
+/// instead of passing it to `explorer.exe`, which can mistake the URI for a
+/// folder path on some Windows 11 builds.
+fn open_windows_settings_uri(uri: &str) -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> *mut c_void;
+    }
+
+    let to_wide = |text: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(text)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let operation = to_wide("open");
+    let target = to_wide(uri);
+    let code = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1, // SW_SHOWNORMAL
+        )
+    } as isize;
+    if code <= 32 {
+        Err(format!("ShellExecuteW failed with code {code}"))
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

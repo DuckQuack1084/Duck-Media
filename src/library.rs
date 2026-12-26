@@ -26,6 +26,32 @@ pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mpeg", "mpg", "mts", "mxf", "ogv", "rm", "rmvb", "ts", "vob", "webm", "wmv",
 ];
 
+/// Sentinel passed to `register-file-types.ps1 -Extensions` for "none selected".
+pub const NO_FILE_ASSOCIATIONS: &str = "__none__";
+
+/// Every image, animation, and video extension in a stable order.
+pub fn all_extensions() -> Vec<String> {
+    IMAGE_EXTENSIONS
+        .iter()
+        .chain(VIDEO_EXTENSIONS)
+        .map(|extension| (*extension).to_owned())
+        .collect()
+}
+
+/// Lowercases, de-duplicates, filters to supported media, and keeps canonical order.
+pub fn normalize_extensions(extensions: &[String]) -> Vec<String> {
+    all_extensions()
+        .into_iter()
+        .filter(|supported| {
+            extensions.iter().any(|extension| {
+                extension
+                    .trim_start_matches('.')
+                    .eq_ignore_ascii_case(supported)
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MediaKind {
     Image,
@@ -43,7 +69,7 @@ impl MediaKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryEntry {
     pub path: PathBuf,
     pub name: String,
@@ -135,6 +161,10 @@ pub struct Preferences {
     pub last_directory: Option<PathBuf>,
     pub recent_files: Vec<PathBuf>,
     pub favorites: HashSet<PathBuf>,
+    /// Supported media extensions Duck Image is registered for (empty selects none).
+    pub file_associations: Vec<String>,
+    /// Re-apply the selected registration when Duck Image starts.
+    pub association_protection: bool,
 }
 
 impl Default for Preferences {
@@ -153,6 +183,8 @@ impl Default for Preferences {
             last_directory: None,
             recent_files: Vec::new(),
             favorites: HashSet::new(),
+            file_associations: all_extensions(),
+            association_protection: true,
         }
     }
 }
@@ -177,6 +209,8 @@ impl Preferences {
         let Some(mut preferences) = parsed else {
             return Self::default();
         };
+        preferences.file_associations =
+            normalize_extensions(&preferences.file_associations);
         if preferences.ui_version < Self::CURRENT_UI_VERSION {
             preferences.migrate_to_current_ui();
             let _ = preferences.save();
@@ -234,6 +268,57 @@ impl Preferences {
         } else {
             self.favorites.insert(path.to_path_buf());
             true
+        }
+    }
+
+    #[cfg(test)]
+    pub fn has_extension(&self, extension: &str) -> bool {
+        self.file_associations
+            .iter()
+            .any(|item| item.eq_ignore_ascii_case(extension))
+    }
+
+    #[cfg(test)]
+    pub fn set_extension_selected(&mut self, extension: &str, selected: bool) {
+        let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+        if !IMAGE_EXTENSIONS.contains(&extension.as_str())
+            && !VIDEO_EXTENSIONS.contains(&extension.as_str())
+        {
+            return;
+        }
+        if selected {
+            if !self.has_extension(&extension) {
+                self.file_associations.push(extension);
+            }
+        } else {
+            self.file_associations
+                .retain(|item| !item.eq_ignore_ascii_case(&extension));
+        }
+        self.file_associations = normalize_extensions(&self.file_associations);
+    }
+
+    #[cfg(test)]
+    pub fn set_all_extensions_selected(&mut self, selected: bool) {
+        self.file_associations = if selected {
+            all_extensions()
+        } else {
+            Vec::new()
+        };
+    }
+
+    #[cfg(test)]
+    pub fn all_extensions_selected(&self) -> bool {
+        let all = all_extensions();
+        self.file_associations.len() == all.len()
+            && all.iter().all(|extension| self.has_extension(extension))
+    }
+
+    /// Value passed to `register-file-types.ps1 -Extensions`.
+    pub fn extensions_argument(&self) -> String {
+        if self.file_associations.is_empty() {
+            NO_FILE_ASSOCIATIONS.to_owned()
+        } else {
+            normalize_extensions(&self.file_associations).join(",")
         }
     }
 }
@@ -454,9 +539,10 @@ pub fn format_clock(time: SystemTime) -> String {
 }
 
 pub struct ThumbnailWorker {
-    sender: mpsc::Sender<PathBuf>,
-    receiver: mpsc::Receiver<(PathBuf, Result<Thumbnail, String>)>,
-    requested: HashSet<PathBuf>,
+    sender: mpsc::Sender<(PathBuf, u64)>,
+    receiver: mpsc::Receiver<(PathBuf, u64, Result<Thumbnail, String>)>,
+    requested: std::collections::HashMap<PathBuf, u64>,
+    generation: u64,
     pending: usize,
 }
 
@@ -491,7 +577,7 @@ impl Thumbnail {
 
 impl ThumbnailWorker {
     pub fn new() -> Self {
-        let (request_sender, requests) = mpsc::channel::<PathBuf>();
+        let (request_sender, requests) = mpsc::channel::<(PathBuf, u64)>();
         let requests = Arc::new(Mutex::new(requests));
         let (result_sender, receiver) = mpsc::channel();
         let workers = std::thread::available_parallelism()
@@ -504,7 +590,7 @@ impl ThumbnailWorker {
             std::thread::Builder::new()
                 .name(format!("duck-thumbnails-{index}"))
                 .spawn(move || loop {
-                    let path = {
+                    let (path, generation) = {
                         let Ok(receiver) = requests.lock() else {
                             break;
                         };
@@ -516,7 +602,7 @@ impl ThumbnailWorker {
                     let result = load_thumbnail(&path)
                         .map(Thumbnail::from_rgba)
                         .map_err(|error| error.to_string());
-                    if result_sender.send((path, result)).is_err() {
+                    if result_sender.send((path, generation, result)).is_err() {
                         break;
                     }
                 })
@@ -525,15 +611,20 @@ impl ThumbnailWorker {
         Self {
             sender: request_sender,
             receiver,
-            requested: HashSet::new(),
+            requested: std::collections::HashMap::new(),
+            generation: 0,
             pending: 0,
         }
     }
 
     pub fn request(&mut self, path: &Path) {
-        if self.requested.insert(path.to_path_buf())
-            && self.sender.send(path.to_path_buf()).is_ok()
-        {
+        if self.requested.contains_key(path) {
+            return;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        if self.sender.send((path.to_path_buf(), generation)).is_ok() {
+            self.requested.insert(path.to_path_buf(), generation);
             self.pending += 1;
         }
     }
@@ -545,10 +636,12 @@ impl ThumbnailWorker {
 
     pub fn poll(&mut self) -> Vec<(PathBuf, Result<Thumbnail, String>)> {
         let mut results = Vec::new();
-        while let Ok(result) = self.receiver.try_recv() {
-            results.push(result);
+        while let Ok((path, generation, result)) = self.receiver.try_recv() {
+            self.pending = self.pending.saturating_sub(1);
+            if self.requested.get(&path) == Some(&generation) {
+                results.push((path, result));
+            }
         }
-        self.pending = self.pending.saturating_sub(results.len());
         results
     }
 
@@ -618,5 +711,39 @@ mod tests {
         assert_eq!(format_size(1536), "1.5 KB");
         assert_eq!(civil_date(0), (1970, 1, 1));
         assert!(format_timestamp(UNIX_EPOCH).starts_with("Jan 1, 1970"));
+    }
+
+    #[test]
+    fn file_association_selection_is_normalized() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.all_extensions_selected());
+        assert!(preferences.association_protection);
+        assert_eq!(
+            preferences.file_associations.len(),
+            IMAGE_EXTENSIONS.len() + VIDEO_EXTENSIONS.len()
+        );
+        preferences.set_extension_selected("JPG", false);
+        assert!(!preferences.has_extension("jpg"));
+        assert!(preferences.has_extension("png"));
+        preferences.set_extension_selected(".jpg", true);
+        assert!(preferences.has_extension("jpg"));
+        preferences.set_all_extensions_selected(false);
+        assert!(preferences.file_associations.is_empty());
+        assert_eq!(preferences.extensions_argument(), NO_FILE_ASSOCIATIONS);
+        preferences.set_extension_selected("mp4", true);
+        assert_eq!(preferences.extensions_argument(), "mp4");
+        assert_eq!(
+            normalize_extensions(&["MP4".into(), "bogus".into(), ".png".into()]),
+            vec!["png".to_owned(), "mp4".to_owned()]
+        );
+    }
+
+    #[test]
+    fn legacy_settings_enable_all_file_associations() {
+        let preferences: Preferences =
+            serde_json::from_str(r#"{"theme":"Dark","accent":"NordicBlue","background":"Solid","sort_order":"Name","show_sidebar":false,"show_filmstrip":false,"show_minimap":false,"show_pixel_grid":true,"slideshow_seconds":5.0,"last_directory":null,"recent_files":[],"favorites":[],"ui_version":2}"#)
+                .unwrap();
+        assert!(preferences.all_extensions_selected());
+        assert!(preferences.association_protection);
     }
 }

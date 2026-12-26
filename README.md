@@ -6,7 +6,8 @@ Duck Image is a local desktop app: it has no accounts, telemetry, or background 
 
 ## Features
 
-- **Gallery** with search, media-type filters, favorites, sort options, and multi-select.
+- **Gallery** with search, media-type filters, favorites, sort options, multi-select, and automatic refresh when files are added, renamed, edited or deleted in the current folder.
+- **Compare**: in the gallery, choose Select, select exactly two still images, then Compare (Ctrl+Shift+C). Drag or scroll either pane for linked pan and zoom, unlink to adjust independently, use Fit both to reset, and Esc to return to the same gallery selection. Videos and animations are not supported in Compare.
 - **Viewer** with zoom/pan, rotate, flip, filmstrip navigation, fullscreen, slideshow, and file info.
 - **Transforms and export**: resize, save a copy, copy frame to clipboard, export current frame, and save resized image.
 - **Animation and video**: animated GIF, APNG, and animated WebP playback plus real-time video playback with audio and speed control through the bundled FFmpeg binaries (`ffmpeg.exe`, `ffprobe.exe`).
@@ -14,7 +15,8 @@ Duck Image is a local desktop app: it has no accounts, telemetry, or background 
 - **Memory-conscious viewing**: large still images are released from the CPU after upload to the GPU and decoded again only when you copy, export, or resize them.
 - **Isolated viewer windows**: double-clicking or opening media in the gallery launches a separate viewer process, so multiple images/videos can be open side by side.
 - **Library tools**: sort by name/size/date, show in Explorer, Open with, move to Recycle Bin, and copy the file path.
-- **Settings and integration**: persistent settings/favorites/recents (`data\settings.json` next to the executable), optional Windows file-type registration (`tools\register-file-types.ps1`), **Set as default** shortcut for Duck Image's Windows Default Apps page, and desktop background option.
+- **Settings Center and integration**: tabbed Settings Center (General, File associations, Slides, Shortcuts) with persistent settings/favorites/recents (`data\settings.json` next to the executable). File associations can be selected per format (with Select all), re-applied at startup with Association protection, or registered with **Register selected**; **Set as default** registers the selected types first (if needed) and then opens Windows Default Apps so you can search for Duck Image and confirm. Press **F10** to open Settings Center. Also includes a desktop background option and a full Shortcuts table.
+- **Delete support**: move the current file to the Recycle Bin using the **Delete** button or **Del** in the viewer or deselectable multi-select mode in the gallery; right-click any gallery tile for Open, favorite, Show in Explorer, Copy path, and Move to Recycle Bin actions.
 - **Per-user installer**: custom Rust setup stub with an embedded zlib payload and a folder picker for the installation path; no admin rights required. Defaults to `%LOCALAPPDATA%\Programs\Duck Image`, creates Desktop/Start Menu shortcuts, optionally registers Duck Image for supported media (with a friendly `Duck Image` entry in Open With), opens Windows Default Apps so you can confirm it as the default, and registers an uninstall entry under `HKCU`.
 
 ## Requirements
@@ -47,12 +49,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
 # Silent install to a custom folder (optional; default is %LOCALAPPDATA%\Programs\Duck Image)
 & ".\Duck Image Setup.exe" /S "/D=D:\Apps\Duck Image"
 
-# Launch the packaged app (the packaged launcher or duck-image.exe directly)
-.\Duck Image\Duck Image.cmd
+# Archive the portable app (excludes local settings and user files)
+python tools\package_portable.py --source "Duck Image" --output "Duck Image-portable.zip"
+
+# Launch the packaged app directly
+& ".\Duck Image\duck-image.exe"
 ```
 
-Toolchains, download caches, vendored crates, FFmpeg binaries, setup installers, `.cmd`
-launchers, and packaged outputs are intentionally not tracked in git. `tools\bootstrap.ps1`
+Toolchains, download caches, vendored crates, FFmpeg binaries, setup installers,
+and packaged outputs are intentionally not tracked in git. `tools\bootstrap.ps1`
 recreates the dependencies locally. If you
 prefer a standard crates.io build (for example in CI), remove `.cargo\config.toml`
 before running `cargo test --locked`; the workflows under `.github\workflows\` show both

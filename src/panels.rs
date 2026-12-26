@@ -143,7 +143,7 @@ pub fn title_bar(app: &mut DuckApp, ctx: &Context) {
                         &mut max_hovered,
                     );
                 }
-                Page::Gallery | Page::Settings => {
+                Page::Gallery | Page::Compare | Page::Settings => {
                     title_bar_pages(
                         app,
                         ui,
@@ -191,16 +191,18 @@ fn title_bar_viewer(
                 if theme::icon_button(ui, Icon::Rotate, "Rotate clockwise (R)").clicked() {
                     app.view.rotate(true);
                 }
-                if theme::icon_button(ui, Icon::Trash, "Move to Recycle Bin (Del)").clicked() {
-                    close_main_overlays(app);
-                    app.request_delete_current();
-                }
                 if theme::icon_button(ui, Icon::Copy, "Copy image (Ctrl+C)").clicked() {
                     app.copy_image();
                 }
                 if theme::icon_button(ui, Icon::Export, "Export frame as PNG").clicked() {
                     app.export_frame();
                 }
+            }
+            if app.current_path.is_some()
+                && theme::icon_button(ui, Icon::Trash, "Delete ? Move to Recycle Bin (Del)").clicked()
+            {
+                close_main_overlays(app);
+                app.request_delete_current();
             }
             more_menu(ui, app);
         },
@@ -312,7 +314,7 @@ fn title_bar_pages(
     let available_left = left_end + 16.0;
     let available_right = right_start - 16.0;
     let available = (available_right - available_left).max(0.0);
-    if available > 140.0 {
+    if available > 140.0 && app.page != Page::Compare {
         let width = available.min(560.0);
         let search_rect = Rect::from_min_size(
             pos2(available_left + (available - width) * 0.5, bar.center().y - 17.0),
@@ -856,6 +858,9 @@ fn more_menu(ui: &mut Ui, app: &mut DuckApp) {
         }
         if theme::menu_action(ui, "Show in File Explorer", "", has_path) {
             app.show_in_explorer();
+        }
+        if theme::menu_icon_action(ui, Icon::Trash, "Delete (Recycle Bin)", "Del", has_path) {
+            app.request_delete_current();
         }
         ui.separator();
         let favorite = app
@@ -1828,6 +1833,7 @@ pub fn help_window(app: &mut DuckApp, ctx: &Context) {
                             ("B", "Browse folders"),
                             ("F", "Toggle filmstrip"),
                             ("F5", "Refresh folder"),
+                            ("F10", "Open Settings Center"),
                         ],
                     );
                     shortcut_section(
@@ -1839,11 +1845,13 @@ pub fn help_window(app: &mut DuckApp, ctx: &Context) {
                             ("Ctrl + C", "Copy the current frame"),
                             ("Ctrl + L", "Copy the file path"),
                             ("0 / 1", "Fit / actual size"),
-                            ("+ / −", "Zoom in / out"),
+                            ("+ / -", "Zoom in / out"),
                             ("R / Shift + R", "Rotate clockwise / counterclockwise"),
                             ("H / V", "Flip horizontally / vertically"),
                             ("I", "Info panel"),
                             ("S", "Toggle favorite"),
+                            ("Del (viewer / gallery select)", "Move current / selected file to Recycle Bin"),
+                            ("Right-click", "Open tile actions in the gallery"),
                             ("F11 / Esc", "Fullscreen / close overlay"),
                         ],
                     );
@@ -1901,11 +1909,11 @@ pub fn delete_confirm_window(app: &mut DuckApp, ctx: &Context) {
     }
     let theme = app.preferences.theme;
     let mut open = true;
-    let targets = if app.delete_targets.is_empty() {
-        app.current_path.clone().into_iter().collect::<Vec<_>>()
-    } else {
-        app.delete_targets.clone()
-    };
+    let targets = app.delete_targets.clone();
+    if targets.is_empty() {
+        app.delete_confirm_open = false;
+        return;
+    }
     let message = if targets.len() > 1 {
         format!(
             "{} items will be moved to the Recycle Bin.",
