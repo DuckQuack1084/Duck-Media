@@ -582,7 +582,8 @@ New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force |
 New-ItemProperty -Path $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $key -Name EstimatedSize -Value {size_kb} -PropertyType DWord -Force | Out-Null
 $legacyKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Duck Image'
-if ((Get-ItemPropertyValue -LiteralPath $legacyKey -Name InstallLocation -ErrorAction SilentlyContinue) -eq $install) {{
+$legacyUninstall = Get-Item -LiteralPath $legacyKey -ErrorAction SilentlyContinue
+if ($legacyUninstall -and $legacyUninstall.GetValue('InstallLocation') -eq $install) {{
     Remove-Item -LiteralPath $legacyKey -Recurse -Force
 }}
 "#,

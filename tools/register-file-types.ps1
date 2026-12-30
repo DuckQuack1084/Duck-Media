@@ -78,8 +78,8 @@ function Set-RegistryDefault {
 }
 
 function Remove-LegacyRegisteredApp {
-    $legacy = Get-ItemPropertyValue -LiteralPath $registeredAppsPath -Name $legacyRegisteredAppName -ErrorAction SilentlyContinue
-    if ($legacy -eq $capabilitiesReference) {
+    $registeredApps = Get-Item -LiteralPath $registeredAppsPath -ErrorAction SilentlyContinue
+    if ($registeredApps -and $registeredApps.GetValue($legacyRegisteredAppName) -eq $capabilitiesReference) {
         Remove-ItemProperty -LiteralPath $registeredAppsPath -Name $legacyRegisteredAppName -ErrorAction SilentlyContinue
     }
 }
@@ -119,7 +119,8 @@ if ($Register) {
     $exeIconLocation = '"' + $executable + '",0'
 
     if ($Ensure) {
-        $registered = Get-ItemPropertyValue -LiteralPath $registeredAppsPath -Name $registeredAppName -ErrorAction SilentlyContinue
+        $registeredApps = Get-Item -LiteralPath $registeredAppsPath -ErrorAction SilentlyContinue
+        $registered = if ($registeredApps) { $registeredApps.GetValue($registeredAppName) }
         $existing = Get-Item -LiteralPath "$capabilitiesPath\FileAssociations" -ErrorAction SilentlyContinue
         $existingNames = if ($existing) { @($existing.GetValueNames()) } else { @() }
         $matches = ($registered -eq $capabilitiesReference) -and (@($existingNames).Count -eq $selectedExtensions.Count)
