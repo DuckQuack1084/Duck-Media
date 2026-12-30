@@ -28,21 +28,21 @@ jobs:
 
       - name: Archive portable build
         shell: powershell
-        run: python tools\package_portable.py --source 'Duck Image' --output 'Duck Image-portable.zip'
+        run: python tools\package_portable.py --source 'Duck Media' --output 'Duck Media-portable.zip'
 
       - uses: actions/upload-artifact@v4
         with:
-          name: duck-image-windows-x64
+          name: duck-media-windows-x64
           path: |
-            Duck Image Setup.exe
-            Duck Image-portable.zip
+            Duck Media Setup.exe
+            Duck Media-portable.zip
 
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            Duck Image Setup.exe
-            Duck Image-portable.zip
+            Duck Media Setup.exe
+            Duck Media-portable.zip
           body_path: ${{ hashFiles(format('docs/releases/{0}.md', github.ref_name)) != '' && format('docs/releases/{0}.md', github.ref_name) || '' }}
           generate_release_notes: true

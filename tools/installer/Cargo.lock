@@ -24,8 +24,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "duck-image-setup"
-version = "0.2.4"
+name = "duck-media-setup"
+version = "0.2.5"
 dependencies = [
  "flate2",
  "windows-sys",

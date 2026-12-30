@@ -516,7 +516,7 @@ pub fn nav_drawer(app: &mut DuckApp, ctx: &Context) {
                             .layout(Layout::left_to_right(Align::Center)),
                         |ui| {
                             ui.label(
-                                RichText::new("Duck Image")
+                                RichText::new("Duck Media")
                                     .size(11.5)
                                     .color(theme::muted_text(theme)),
                             );
@@ -1553,7 +1553,7 @@ fn settings_general_tab(
         theme,
         Icon::Settings,
         "General",
-        "Personalize Duck Image, playback, video tools, and app details.",
+        "Personalize Duck Media, playback, video tools, and app details.",
     );
 
     // Personalization
@@ -1775,7 +1775,7 @@ fn settings_general_tab(
         ui.painter().text(
             pos2(row_rect.left() + 62.0, row_rect.center().y - 17.0),
             Align2::LEFT_TOP,
-            "Duck Image",
+            "Duck Media",
             FontId::proportional(14.0),
             theme::text_color(theme),
         );
@@ -1830,7 +1830,7 @@ fn settings_associations_tab(app: &mut DuckApp, ui: &mut Ui, theme: ThemeChoice)
         theme,
         Icon::Link,
         "File associations",
-        "Open the following image and video types with Duck Image by default. Windows asks you to confirm these choices.",
+        "Open the following image and video types with Duck Media by default. Windows asks you to confirm these choices.",
     );
 
     let mut selected = app.preferences.file_associations.clone();
@@ -1870,7 +1870,7 @@ fn settings_associations_tab(app: &mut DuckApp, ui: &mut Ui, theme: ThemeChoice)
             theme,
             Some(Icon::Lock),
             "Association protection",
-            "Re-apply the selected file associations each time Duck Image starts, keeping it listed in Open With and Default Apps.",
+            "Re-apply the selected file associations each time Duck Media starts, keeping it listed in Open With and Default Apps.",
             118.0,
             22.0,
             |ui| {
@@ -1993,7 +1993,7 @@ fn settings_associations_tab(app: &mut DuckApp, ui: &mut Ui, theme: ThemeChoice)
     ui.add(
         Label::new(
             RichText::new(
-                "Set as default checks and registers Duck Image for the checked types, then opens Windows Default Apps. Search for Duck Image there and confirm your selections. Registration applies to this Windows account only.",
+                "Set as default checks and registers Duck Media for the checked types, then opens Windows Default Apps. Search for Duck Media there and confirm your selections. Registration applies to this Windows account only.",
             )
             .size(11.5)
             .color(theme::muted_text(theme)),
@@ -2231,7 +2231,7 @@ pub fn settings_page(app: &mut DuckApp, ctx: &Context) {
                             .color(theme::text_color(theme)),
                     );
                     ui.label(
-                        RichText::new("Manage Duck Image")
+                        RichText::new("Manage Duck Media")
                             .size(12.0)
                             .color(theme::muted_text(theme)),
                     );

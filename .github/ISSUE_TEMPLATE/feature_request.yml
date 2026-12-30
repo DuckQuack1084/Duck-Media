@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement or new capability for Duck Image.
+description: Suggest an improvement or new capability for Duck Media.
 title: "[Feature]: "
 body:
   - type: textarea
@@ -13,7 +13,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: What should Duck Image do? Keep it simple if you can.
+      description: What should Duck Media do? Keep it simple if you can.
     validations:
       required: true
   - type: textarea

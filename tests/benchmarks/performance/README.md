@@ -1,6 +1,6 @@
-# Performance comparison: Duck Image vs Microsoft Photos
+# Performance comparison: Duck Media vs Microsoft Photos
 
-This folder contains a reproducible, end-to-end benchmark comparing Duck Image
+This folder contains a reproducible, end-to-end benchmark comparing Duck Media
 with Microsoft Photos on the same Windows machine.
 
 ## What is measured
@@ -18,7 +18,7 @@ with Microsoft Photos on the same Windows machine.
   images; each step waits until the next image colour is painted.
 - **Modern format probe** — whether each viewer paints a generated AVIF and
   HEIC within 8 seconds. Microsoft Photos needs the Store AV1/HEVC extensions
-  for these; Duck Image uses its bundled FFmpeg.
+  for these; Duck Media uses its bundled FFmpeg.
 
 ## Running
 
@@ -32,12 +32,12 @@ Useful options:
 
 ```powershell
 # Compare a different binary
-... Compare-Photos.ps1 -DuckExe .build\target\debug\duck-image.exe
+... Compare-Photos.ps1 -DuckExe .build\target\debug\duck-media.exe
 
 # More repetitions for a steadier median
 ... Compare-Photos.ps1 -Runs 7 -MatrixRuns 5 -NavRuns 3
 
-# Leave running Duck Image / Photos instances untouched instead of closing them
+# Leave running Duck Media / Photos instances untouched instead of closing them
 ... Compare-Photos.ps1 -CloseExisting:$false
 
 # Skip the AVIF/HEIC probe
@@ -46,8 +46,8 @@ Useful options:
 
 The script generates its test assets in `.work\` (git-ignored) on first run:
 12 MP (4000x3000), 24 MP (6000x4000), and 48 MP (8000x6000) JPEGs plus eight
-1600x1200 navigation JPEGs. It also launches a staged copy of the Duck Image
-executable from `.work\duck-image-bench\` so your packaged `data\settings.json`
+1600x1200 navigation JPEGs. It also launches a staged copy of the Duck Media
+executable from `.work\duck-media-bench\` so your packaged `data\settings.json`
 is never modified by benchmark runs.
 
 ## Output

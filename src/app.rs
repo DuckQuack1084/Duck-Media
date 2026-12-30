@@ -556,7 +556,7 @@ impl DuckApp {
             .collect();
         extensions.sort();
         let dialog = rfd::FileDialog::new()
-            .set_title("Open with Duck Image")
+            .set_title("Open with Duck Media")
             .add_filter("Images, animations, and videos", &extensions);
         let mut dialog = dialog;
         if let Some(folder) = self.current_path.as_ref().and_then(|path| path.parent()) {
@@ -568,7 +568,7 @@ impl DuckApp {
     }
 
     pub fn open_folder_dialog(&mut self) {
-        let mut dialog = rfd::FileDialog::new().set_title("Open a folder in Duck Image");
+        let mut dialog = rfd::FileDialog::new().set_title("Open a folder in Duck Media");
         if let Some(folder) = &self.folder {
             dialog = dialog.set_directory(folder);
         }
@@ -652,7 +652,7 @@ impl DuckApp {
         }
     }
 
-    /// Opens `path` in a separate Duck Image window (a new process) so the gallery
+    /// Opens `path` in a separate Duck Media window (a new process) so the gallery
     /// stays open and several pictures can be viewed side by side.
     pub fn open_in_new_window(&mut self, path: &Path) {
         let now = Instant::now();
@@ -1140,7 +1140,7 @@ impl DuckApp {
                 "{}-frame.png",
                 path.file_stem()
                     .and_then(|name| name.to_str())
-                    .unwrap_or("Duck Image")
+                    .unwrap_or("Duck Media")
             ));
         }
         if let Some(path) = dialog.save_file() {
@@ -1339,7 +1339,7 @@ impl DuckApp {
         let _ = self.rescan_library();
         self.save_preferences();
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
-            "{new_name} — Duck Image"
+            "{new_name} — Duck Media"
         )));
         self.show_toast(format!("Renamed to {new_name}"), ToastKind::Success);
         true
@@ -1408,7 +1408,7 @@ impl DuckApp {
         let stem = source
             .file_stem()
             .and_then(|stem| stem.to_str())
-            .unwrap_or("Duck Image");
+            .unwrap_or("Duck Media");
         let mut dialog = rfd::FileDialog::new()
             .set_title("Save a copy")
             .set_file_name(format!("{stem}-copy.{extension}"))
@@ -1482,7 +1482,7 @@ impl DuckApp {
         let stem = source
             .file_stem()
             .and_then(|stem| stem.to_str())
-            .unwrap_or("Duck Image");
+            .unwrap_or("Duck Media");
         let mut dialog = rfd::FileDialog::new()
             .set_title("Save resized image")
             .set_file_name(format!("{stem}-{width}x{height}.png"))
@@ -1543,7 +1543,7 @@ impl DuckApp {
             self.show_toast("Open a photo first to set it as your background.", ToastKind::Info);
             return;
         };
-        let wallpaper = std::env::temp_dir().join("duck-image-wallpaper.png");
+        let wallpaper = std::env::temp_dir().join("duck-media-wallpaper.png");
         match media.export_png(&wallpaper) {
             Ok(()) => {
                 if win32::set_wallpaper(&wallpaper) {
@@ -1626,7 +1626,7 @@ impl DuckApp {
         if !self.feedback_include_system {
             return body;
         }
-        body.push_str("\n\n---\nDuck Image ");
+        body.push_str("\n\n---\nDuck Media ");
         body.push_str(APP_VERSION);
         body.push('\n');
         body.push_str(&format!(
@@ -1775,7 +1775,7 @@ impl DuckApp {
         let executable = match std::env::current_exe() {
             Ok(path) => path,
             Err(error) => {
-                self.show_toast(format!("Could not find Duck Image executable: {error}"), ToastKind::Error);
+                self.show_toast(format!("Could not find Duck Media executable: {error}"), ToastKind::Error);
                 return false;
             }
         };
@@ -1798,7 +1798,7 @@ impl DuckApp {
                     String::from_utf8_lossy(&output.stderr)
                 };
                 self.show_toast(
-                    format!("Could not register Duck Image: {}", error.trim()),
+                    format!("Could not register Duck Media: {}", error.trim()),
                     ToastKind::Error,
                 );
                 false
@@ -1820,13 +1820,13 @@ impl DuckApp {
         let count = self.preferences.file_associations.len();
         if count == 0 {
             self.show_toast(
-                "Duck Image app registration updated. No file types are selected.",
+                "Duck Media app registration updated. No file types are selected.",
                 ToastKind::Info,
             );
         } else {
             self.show_toast(
                 format!(
-                    "Duck Image is registered for {count} file type{}. Choose Set as default to pick it in Windows Settings.",
+                    "Duck Media is registered for {count} file type{}. Choose Set as default to pick it in Windows Settings.",
                     if count == 1 { "" } else { "s" }
                 ),
                 ToastKind::Success,
@@ -1834,11 +1834,11 @@ impl DuckApp {
         }
     }
 
-    /// Registers the selected file types and opens Duck Image's per-user page
+    /// Registers the selected file types and opens Duck Media's per-user page
     /// in Windows Default Apps. Windows 10/11 requires the user's confirmation.
     pub fn set_as_default(&mut self) {
         if self.preferences.file_associations.is_empty() {
-            self.show_toast("Select at least one file type before setting Duck Image as default.", ToastKind::Info);
+            self.show_toast("Select at least one file type before setting Duck Media as default.", ToastKind::Info);
             return;
         }
         if !self.register_windows_file_types(true) {
@@ -1848,12 +1848,12 @@ impl DuckApp {
         // per-app query strings can be treated as filesystem paths by the shell.
         match open_windows_settings_uri("ms-settings:defaultapps") {
             Ok(()) => self.show_toast(
-                "Duck Image is registered. Search for Duck Image in Windows Default Apps, then confirm the selected file types.",
+                "Duck Media is registered. Search for Duck Media in Windows Default Apps, then confirm the selected file types.",
                 ToastKind::Success,
             ),
             Err(error) => self.show_toast(
                 format!(
-                    "Duck Image is registered, but Windows Settings could not be opened: {error}"
+                    "Duck Media is registered, but Windows Settings could not be opened: {error}"
                 ),
                 ToastKind::Error,
             ),
@@ -1874,9 +1874,9 @@ impl DuckApp {
                         .path
                         .file_name()
                         .and_then(|name| name.to_str())
-                        .unwrap_or("Duck Image");
+                        .unwrap_or("Duck Media");
                     ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
-                        "{name} — Duck Image"
+                        "{name} — Duck Media"
                     )));
                 }
                 Err(error) => {
@@ -2277,10 +2277,10 @@ fn recycle_file(path: &Path) -> Result<(), String> {
         return Err(format!("The file no longer exists: {}", path.display()));
     }
     // Pass the path as data rather than interpolating it into PowerShell code.
-    let script = "$ErrorActionPreference='Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:DUCK_IMAGE_DELETE_PATH, 'AllDialogs', 'SendToRecycleBin')";
+    let script = "$ErrorActionPreference='Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:DUCK_MEDIA_DELETE_PATH, 'AllDialogs', 'SendToRecycleBin')";
     let output = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("DUCK_IMAGE_DELETE_PATH", library::Preferences::display_path(path))
+        .env("DUCK_MEDIA_DELETE_PATH", library::Preferences::display_path(path))
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|error| error.to_string())?;
@@ -2361,8 +2361,8 @@ mod tests {
     #[test]
     fn feedback_url_encoding_escapes_reserved_characters() {
         assert_eq!(
-            percent_encode("Duck Image 0.2.2? a&b=c\n"),
-            "Duck%20Image%200.2.2%3F%20a%26b%3Dc%0A"
+            percent_encode("Duck Media 0.2.2? a&b=c\n"),
+            "Duck%20Media%200.2.2%3F%20a%26b%3Dc%0A"
         );
         assert_eq!(percent_encode("a-b_c.d~"), "a-b_c.d~");
     }

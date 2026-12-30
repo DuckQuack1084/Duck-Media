@@ -1,5 +1,5 @@
-# Embeds the Duck Image .ico resources into a Windows executable.
-# Usage: . .\tools\embed-icon.ps1; Embed-DuckIcon -Exe path\to\app.exe -Icon path\to\duck-image.ico
+# Embeds the Duck Media .ico resources into a Windows executable.
+# Usage: . .\tools\embed-icon.ps1; Embed-DuckIcon -Exe path\to\app.exe -Icon path\to\duck-media.ico
 $ErrorActionPreference = "Stop"
 $iconResourceSource = @'
 using System;
@@ -9,7 +9,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static class DuckImageResourceWriter {
+public static class DuckMediaResourceWriter {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr BeginUpdateResource(string fileName, bool deleteExistingResources);
 
@@ -24,11 +24,11 @@ public static class DuckImageResourceWriter {
     public static void Embed(string executable, string iconPath) {
         byte[] icon = File.ReadAllBytes(iconPath);
         if (icon.Length < 6 || BitConverter.ToUInt16(icon, 0) != 0 || BitConverter.ToUInt16(icon, 2) != 1) {
-            throw new InvalidDataException("The Duck Image ICO file is invalid.");
+            throw new InvalidDataException("The Duck Media ICO file is invalid.");
         }
         int count = BitConverter.ToUInt16(icon, 4);
         if (count < 1 || icon.Length < 6 + count * 16) {
-            throw new InvalidDataException("The Duck Image ICO file has no images.");
+            throw new InvalidDataException("The Duck Media ICO file has no images.");
         }
 
         var images = new List<byte[]>(count);
@@ -42,7 +42,7 @@ public static class DuckImageResourceWriter {
             int imageSize = BitConverter.ToInt32(icon, entry + 8);
             int imageOffset = BitConverter.ToInt32(icon, entry + 12);
             if (imageSize <= 0 || imageOffset < 0 || imageOffset + imageSize > icon.Length) {
-                throw new InvalidDataException("The Duck Image ICO image data is invalid.");
+                throw new InvalidDataException("The Duck Media ICO image data is invalid.");
             }
             byte[] image = new byte[imageSize];
             Array.Copy(icon, imageOffset, image, 0, imageSize);
@@ -135,7 +135,7 @@ public static class DuckImageResourceWriter {
         if (index >= parts.Length || parts[index].Length == 0) { return 0; }
         ushort value;
         if (!ushort.TryParse(parts[index], out value)) {
-            throw new FormatException("Invalid Duck Image version: " + string.Join(".", parts));
+            throw new FormatException("Invalid Duck Media version: " + string.Join(".", parts));
         }
         return value;
     }
@@ -181,7 +181,7 @@ public static class DuckImageResourceWriter {
             BuildVersionString("InternalName", internalName),
             BuildVersionString("LegalCopyright", "Copyright (c) 2026 DuckQuacky1084"),
             BuildVersionString("OriginalFilename", originalFilename),
-            BuildVersionString("ProductName", "Duck Image"),
+            BuildVersionString("ProductName", "Duck Media"),
             BuildVersionString("ProductVersion", version)
         );
         byte[] stringFileInfo = BuildVersionNode("StringFileInfo", 0, 1, null, stringTable);
@@ -220,7 +220,7 @@ public static class DuckImageResourceWriter {
     }
 }
 '@
-if (-not ('DuckImageResourceWriter' -as [type])) {
+if (-not ('DuckMediaResourceWriter' -as [type])) {
     Add-Type -TypeDefinition $iconResourceSource -Language CSharp
 }
 
@@ -229,7 +229,7 @@ function Embed-DuckIcon {
         [Parameter(Mandatory = $true)][string]$Exe,
         [Parameter(Mandatory = $true)][string]$Icon
     )
-    [DuckImageResourceWriter]::Embed((Resolve-Path -LiteralPath $Exe).Path, (Resolve-Path -LiteralPath $Icon).Path)
+    [DuckMediaResourceWriter]::Embed((Resolve-Path -LiteralPath $Exe).Path, (Resolve-Path -LiteralPath $Icon).Path)
 }
 
 function Embed-DuckVersionInfo {
@@ -240,7 +240,7 @@ function Embed-DuckVersionInfo {
         [Parameter(Mandatory = $true)][string]$OriginalFilename,
         [Parameter(Mandatory = $true)][string]$InternalName
     )
-    [DuckImageResourceWriter]::EmbedVersionInfo(
+    [DuckMediaResourceWriter]::EmbedVersionInfo(
         (Resolve-Path -LiteralPath $Exe).Path,
         $Version,
         $Description,

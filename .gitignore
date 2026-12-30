@@ -14,11 +14,9 @@ tools/rustup-init.exe
 __pycache__/
 
 # Packaged build outputs and local artifacts
-Duck Image/
-Duck Image Setup.exe
+Duck Media/
+Duck Media-portable.zip
 *Setup*.exe
-Duck Image-share.zip
-Duck Image-portable.zip
 *.cmd
 /download*
 *.log

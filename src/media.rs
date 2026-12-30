@@ -444,7 +444,7 @@ pub fn load(path: &Path) -> Result<DecodedMedia, String> {
             path: path.to_path_buf(),
             metadata: video::probe(path)?,
         }),
-        None => Err("Duck Image does not recognize this file type.".into()),
+        None => Err("Duck Media does not recognize this file type.".into()),
     }
 }
 
@@ -744,7 +744,7 @@ mod tests {
         use image::{Delay, Frame as ImageFrame};
 
         let directory =
-            std::env::temp_dir().join(format!("duck-image-media-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("duck-media-media-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
 
         let png_path = directory.join("sample.png");

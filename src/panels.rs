@@ -240,7 +240,7 @@ fn title_bar_viewer(
             .as_ref()
             .and_then(|path| path.file_name())
             .and_then(|name| name.to_str())
-            .unwrap_or("Duck Image");
+            .unwrap_or("Duck Media");
         let galley = elided_galley(
             ui.painter(),
             title,
@@ -280,7 +280,7 @@ fn title_bar_pages(
             let (logo_rect, _) = ui.allocate_exact_size(vec2(26.0, 40.0), Sense::hover());
             theme::duck_logo(ui.painter(), logo_rect.center(), 24.0);
             ui.label(
-                RichText::new("Duck Image")
+                RichText::new("Duck Media")
                     .size(13.5)
                     .strong()
                     .color(theme::text_color(theme)),
@@ -690,7 +690,7 @@ fn set_as_menu_content(ui: &mut Ui, app: &mut DuckApp) {
     ui.add_space(2.0);
     ui.add(
         Label::new(
-            RichText::new("Lock screen and app tile aren't available in Duck Image.")
+            RichText::new("Lock screen and app tile aren't available in Duck Media.")
                 .size(11.0)
                 .color(theme::muted_text(theme::theme_of(ui))),
         )
@@ -1800,7 +1800,7 @@ pub fn help_window(app: &mut DuckApp, ctx: &Context) {
     }
     let theme = app.preferences.theme;
     let mut open = true;
-    egui::Window::new("Duck Image guide")
+    egui::Window::new("Duck Media guide")
         .id(Id::new("duck-help-window"))
         .title_bar(false)
         .resizable(false)

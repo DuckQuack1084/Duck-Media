@@ -1,20 +1,20 @@
 #![windows_subsystem = "windows"]
 
-//! Per-user installer for Duck Image.
+//! Per-user installer for Duck Media.
 //!
 //! The setup executable carries its payload appended after the PE image:
 //!
 //!   stub | compressed files blob | index | footer (32 bytes)
 //!
 //! It needs no administrator rights: files go to a user-selected folder
-//! (`%LOCALAPPDATA%\Programs\Duck Image` by default), shortcuts are created on
+//! (`%LOCALAPPDATA%\Programs\Duck Media` by default), shortcuts are created on
 //! the Desktop and in the Start Menu, and an uninstall entry is added under HKCU.
 
 use flate2::read::ZlibDecoder;
-use std::ffi::{c_void, OsStr};
+use std::ffi::{c_void, OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -27,6 +27,7 @@ use windows_sys::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, ICC_PROGRESS_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx,
 };
@@ -62,8 +63,8 @@ const CTRL_BROWSE: i32 = 102;
 const CTRL_REGISTER: i32 = 103;
 const CTRL_OPEN_DEFAULTS: i32 = 104;
 
-const SETUP_WINDOW_CLASS: &str = "DuckImageSetupDialog";
-const PROGRESS_WINDOW_CLASS: &str = "DuckImageSetupProgress";
+const SETUP_WINDOW_CLASS: &str = "DuckMediaSetupDialog";
+const PROGRESS_WINDOW_CLASS: &str = "DuckMediaSetupProgress";
 
 static PROGRESS_WINDOW: AtomicI32 = AtomicI32::new(0);
 
@@ -129,8 +130,8 @@ fn main() {
         Err(error) => {
             if !silent {
                 message_box(
-                    &format!("Duck Image could not be installed.\n\n{error}"),
-                    "Duck Image Setup",
+                    &format!("Duck Media could not be installed.\n\n{error}"),
+                    "Duck Media Setup",
                     MB_ICONERROR,
                 );
             }
@@ -140,8 +141,8 @@ fn main() {
     if let Err(error) = run(&invocation) {
         if !invocation.silent {
             message_box(
-                &format!("Duck Image could not be installed.\n\n{error}"),
-                "Duck Image Setup",
+                &format!("Duck Media could not be installed.\n\n{error}"),
+                "Duck Media Setup",
                 MB_ICONERROR,
             );
         }
@@ -231,7 +232,7 @@ fn run(invocation: &Invocation) -> Result<(), String> {
     let progress = if invocation.silent {
         None
     } else {
-        Progress::new("Duck Image Setup", "Installing Duck Image…")
+        Progress::new("Duck Media Setup", "Installing Duck Media…")
     };
     let total_compressed: u64 = payload.entries.iter().map(|entry| entry.compressed_size).sum();
     let mut done: u64 = 0;
@@ -244,7 +245,7 @@ fn run(invocation: &Invocation) -> Result<(), String> {
             } else {
                 0.0
             };
-            progress.update(fraction, &format!("Installing Duck Image…  {}", entry.path));
+            progress.update(fraction, &format!("Installing Duck Media…  {}", entry.path));
         }
         let relative = Path::new(&entry.path);
         if !relative
@@ -266,7 +267,7 @@ fn run(invocation: &Invocation) -> Result<(), String> {
         let mut decoder = ZlibDecoder::new(&payload.bytes[start..end]);
         let file = File::create(&target).map_err(|error| {
             format!(
-                "Could not write {}: {error}\n\nIf Duck Image is currently open, close it and run setup again.",
+                "Could not write {}: {error}\n\nIf Duck Media is currently open, close it and run setup again.",
                 target.display()
             )
         })?;
@@ -299,7 +300,7 @@ fn run(invocation: &Invocation) -> Result<(), String> {
 
     let script = setup_script(&install_dir, installed_bytes);
     run_powershell(&script).map_err(|error| {
-        format!("Duck Image files were copied, but shortcuts could not be created:\n{error}")
+        format!("Duck Media files were copied, but shortcuts could not be created:\n{error}")
     })?;
 
     let mut registration_error = None;
@@ -307,7 +308,7 @@ fn run(invocation: &Invocation) -> Result<(), String> {
         if let Err(error) = register_file_types(&install_dir) {
             if invocation.silent {
                 return Err(format!(
-                    "Duck Image files were installed, but file types could not be registered:\n{error}"
+                    "Duck Media files were installed, but file types could not be registered:\n{error}"
                 ));
             }
             registration_error = Some(error);
@@ -320,7 +321,7 @@ fn run(invocation: &Invocation) -> Result<(), String> {
     }
 
     let mut installed_message = format!(
-        "Duck Image {VERSION} is installed.\n\n{}",
+        "Duck Media {VERSION} is installed.\n\n{}",
         install_dir.display()
     );
     if let Some(error) = &registration_error {
@@ -328,14 +329,14 @@ fn run(invocation: &Invocation) -> Result<(), String> {
             "\n\nFile-type registration could not be completed:\n{error}"
         ));
     }
-    installed_message.push_str("\n\nLaunch Duck Image now?");
+    installed_message.push_str("\n\nLaunch Duck Media now?");
     if message_box(
         &installed_message,
-        "Duck Image Setup",
+        "Duck Media Setup",
         MB_YESNO | MB_ICONINFORMATION,
     ) == IDYES
     {
-        let app = install_dir.join("duck-image.exe");
+        let app = install_dir.join("duck-media.exe");
         Command::new(&app)
             .current_dir(&install_dir)
             .spawn()
@@ -349,9 +350,9 @@ fn run(invocation: &Invocation) -> Result<(), String> {
     {
         message_box(
             &format!(
-                "Duck Image is registered, but Windows Default Apps could not be opened:\n{error}\n\nOpen Settings > Apps > Default apps to choose Duck Image."
+                "Duck Media is registered, but Windows Default Apps could not be opened:\n{error}\n\nOpen Settings > Apps > Default apps to choose Duck Media."
             ),
-            "Duck Image Setup",
+            "Duck Media Setup",
             MB_OK | MB_ICONINFORMATION,
         );
     }
@@ -359,8 +360,40 @@ fn run(invocation: &Invocation) -> Result<(), String> {
 }
 
 fn install_directory() -> Option<PathBuf> {
+    for name in ["Duck Media", "Duck Image"] {
+        if let Some(installed) = registered_install_directory(name) {
+            return Some(installed);
+        }
+    }
     let local = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(local).join("Programs").join("Duck Image"))
+    Some(PathBuf::from(local).join("Programs").join("Duck Media"))
+}
+
+fn registered_install_directory(name: &str) -> Option<PathBuf> {
+    let key = wide(&format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{name}"));
+    let value = wide("InstallLocation");
+    let mut path = vec![0u16; 32_768];
+    let mut bytes = (path.len() * size_of::<u16>()) as u32;
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            path.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if result == 0 && let Some(end) = path.iter().position(|&unit| unit == 0) {
+        let installed = PathBuf::from(OsString::from_wide(&path[..end]));
+        if installed.is_absolute()
+            && (installed.join("duck-media.exe").is_file() || installed.join("duck-image.exe").is_file())
+        {
+            return Some(installed);
+        }
+    }
+    None
 }
 
 fn expand_environment_variables(text: &str) -> Result<String, String> {
@@ -399,7 +432,7 @@ fn normalize_install_path(input: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(expanded);
     if !path.is_absolute() {
         return Err(
-            "Enter a full installation path, for example D:\\Apps\\Duck Image.".to_owned(),
+            "Enter a full installation path, for example D:\\Apps\\Duck Media.".to_owned(),
         );
     }
     if path
@@ -514,26 +547,33 @@ fn setup_script(install_dir: &Path, installed_bytes: u64) -> String {
     format!(
         r#"$ErrorActionPreference = 'Stop'
 $install = '{install}'
-$exe = Join-Path $install 'duck-image.exe'
-$ico = Join-Path $install 'duck-image.ico'
+$exe = Join-Path $install 'duck-media.exe'
+$ico = Join-Path $install 'duck-media.ico'
 $uninstaller = Join-Path $install 'unins000.exe'
 $ws = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('Desktop')
 $programs = [Environment]::GetFolderPath('Programs')
 foreach ($dir in @($desktop, $programs)) {{
     if (-not $dir -or -not (Test-Path -LiteralPath $dir)) {{ continue }}
-    $shortcut = $ws.CreateShortcut((Join-Path $dir 'Duck Image.lnk'))
+    $shortcut = $ws.CreateShortcut((Join-Path $dir 'Duck Media.lnk'))
     $shortcut.TargetPath = $exe
     $shortcut.WorkingDirectory = $install
     $shortcut.IconLocation = ($ico + ',0')
-    $shortcut.Description = 'Duck Image - image, GIF and video viewer'
+    $shortcut.Description = 'Open photos, GIFs, and videos'
     $shortcut.Save()
+    $legacyPath = Join-Path $dir 'Duck Image.lnk'
+    if (Test-Path -LiteralPath $legacyPath -PathType Leaf) {{
+        $legacyTarget = $ws.CreateShortcut($legacyPath).TargetPath
+        if ($legacyTarget -in @($exe, (Join-Path $install 'duck-image.exe'), (Join-Path $install 'Duck Image.cmd'))) {{
+            Remove-Item -LiteralPath $legacyPath -Force -ErrorAction SilentlyContinue
+        }}
+    }}
 }}
-$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Duck Image'
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Duck Media'
 New-Item -Path $key -Force | Out-Null
-New-ItemProperty -Path $key -Name DisplayName -Value 'Duck Image' -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $key -Name DisplayName -Value 'Duck Media' -PropertyType String -Force | Out-Null
 New-ItemProperty -Path $key -Name DisplayVersion -Value '{version}' -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $key -Name Publisher -Value 'Duck Image' -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $key -Name Publisher -Value 'Duck Media' -PropertyType String -Force | Out-Null
 New-ItemProperty -Path $key -Name InstallLocation -Value $install -PropertyType String -Force | Out-Null
 New-ItemProperty -Path $key -Name DisplayIcon -Value ($ico + ',0') -PropertyType String -Force | Out-Null
 New-ItemProperty -Path $key -Name UninstallString -Value ('"' + $uninstaller + '"') -PropertyType String -Force | Out-Null
@@ -541,6 +581,10 @@ New-ItemProperty -Path $key -Name QuietUninstallString -Value ('"' + $uninstalle
 New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $key -Name EstimatedSize -Value {size_kb} -PropertyType DWord -Force | Out-Null
+$legacyKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Duck Image'
+if ((Get-ItemPropertyValue -LiteralPath $legacyKey -Name InstallLocation -ErrorAction SilentlyContinue) -eq $install) {{
+    Remove-Item -LiteralPath $legacyKey -Recurse -Force
+}}
 "#,
         version = VERSION,
     )
@@ -742,7 +786,7 @@ fn pick_folder(owner: HWND, current: &str) -> Option<String> {
     }
     let current_text = current_path.to_string_lossy().into_owned();
     let current_w = wide(&current_text);
-    let title_w = wide("Select the Duck Image installation folder");
+    let title_w = wide("Select the Duck Media installation folder");
     let mut display = [0u16; 260];
     let mut browse: BROWSEINFOW = unsafe { std::mem::zeroed() };
     browse.hwndOwner = owner;
@@ -842,7 +886,7 @@ unsafe extern "system" fn setup_wnd_proc(
                             }
                             Err(error) => {
                                 let text = wide(&error);
-                                let title = wide("Duck Image Setup");
+                                let title = wide("Duck Media Setup");
                                 unsafe {
                                     MessageBoxW(
                                         hwnd,
@@ -901,7 +945,7 @@ fn prompt_setup(initial_dir: &Path) -> Option<SetupChoices> {
         let height = 370;
         let screen_w = GetSystemMetrics(SM_CXSCREEN);
         let screen_h = GetSystemMetrics(SM_CYSCREEN);
-        let title = wide(&format!("Duck Image {VERSION} Setup"));
+        let title = wide(&format!("Duck Media {VERSION} Setup"));
         let hwnd = CreateWindowExW(
             WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
             class_name.as_ptr(),
@@ -932,7 +976,7 @@ fn prompt_setup(initial_dir: &Path) -> Option<SetupChoices> {
             hwnd,
             instance,
             &static_class,
-            &format!("Install Duck Image {VERSION}"),
+            &format!("Install Duck Media {VERSION}"),
             static_style,
             left,
             18,
@@ -945,7 +989,7 @@ fn prompt_setup(initial_dir: &Path) -> Option<SetupChoices> {
             hwnd,
             instance,
             &static_class,
-            "Choose where Duck Image will be installed for this Windows account.",
+            "Choose where Duck Media will be installed for this Windows account.",
             static_style,
             left,
             46,
@@ -1011,7 +1055,7 @@ fn prompt_setup(initial_dir: &Path) -> Option<SetupChoices> {
             hwnd,
             instance,
             &button_class,
-            "Register Duck Image for supported images, GIFs and videos",
+            "Register Duck Media for supported images, GIFs and videos",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX as u32,
             left,
             178,
@@ -1026,7 +1070,7 @@ fn prompt_setup(initial_dir: &Path) -> Option<SetupChoices> {
             hwnd,
             instance,
             &static_class,
-            "Adds Duck Image to Open With and Windows Default Apps.",
+            "Adds Duck Media to Open With and Windows Default Apps.",
             static_style,
             left + 22,
             204,
@@ -1054,7 +1098,7 @@ fn prompt_setup(initial_dir: &Path) -> Option<SetupChoices> {
             hwnd,
             instance,
             &static_class,
-            "Windows asks you to confirm Duck Image as the default for each file type.",
+            "Windows asks you to confirm Duck Media as the default for each file type.",
             static_style,
             left + 22,
             260,
@@ -1282,46 +1326,46 @@ mod tests {
     #[test]
     fn normalizes_install_paths() {
         assert_eq!(
-            normalize_install_path("  \"D:\\Apps\\Duck Image\\\" ").unwrap(),
-            PathBuf::from(r"D:\Apps\Duck Image")
+            normalize_install_path("  \"D:\\Apps\\Duck Media\\\" ").unwrap(),
+            PathBuf::from(r"D:\Apps\Duck Media")
         );
         assert_eq!(
-            normalize_install_path("D:\\Apps\\.\\Duck Image").unwrap(),
-            PathBuf::from(r"D:\Apps\Duck Image")
+            normalize_install_path("D:\\Apps\\.\\Duck Media").unwrap(),
+            PathBuf::from(r"D:\Apps\Duck Media")
         );
     }
 
     #[test]
     fn rejects_unsafe_install_paths() {
         assert!(normalize_install_path("  ").is_err());
-        assert!(normalize_install_path("relative\\Duck Image").is_err());
+        assert!(normalize_install_path("relative\\Duck Media").is_err());
         assert!(normalize_install_path("C:\\").is_err());
         assert!(normalize_install_path("D:\\Apps\\..\\Windows").is_err());
-        assert!(normalize_install_path("%DUCK_IMAGE_MISSING_VAR%\\Duck Image").is_err());
+        assert!(normalize_install_path("%DUCK_MEDIA_MISSING_VAR%\\Duck Media").is_err());
     }
 
     #[test]
     fn parses_setup_options() {
         let args = vec![
             "/S".to_owned(),
-            "/D=D:\\Apps\\Duck Image".to_owned(),
+            "/D=D:\\Apps\\Duck Media".to_owned(),
         ];
         let invocation = parse_args(&args).unwrap();
         assert!(invocation.silent);
         assert_eq!(
             invocation.install_dir,
-            Some(PathBuf::from(r"D:\Apps\Duck Image"))
+            Some(PathBuf::from(r"D:\Apps\Duck Media"))
         );
 
         let args = vec![
             "--install-dir".to_owned(),
-            "D:\\Duck Image".to_owned(),
+            "D:\\Duck Media".to_owned(),
         ];
         let invocation = parse_args(&args).unwrap();
         assert!(!invocation.silent);
         assert_eq!(
             invocation.install_dir,
-            Some(PathBuf::from(r"D:\Duck Image"))
+            Some(PathBuf::from(r"D:\Duck Media"))
         );
     }
 
@@ -1330,6 +1374,6 @@ mod tests {
         let script = setup_script(Path::new(r"D:\Apps\Duck's Image"), 2048);
         assert!(script.contains(r"$install = 'D:\Apps\Duck''s Image'"));
         assert!(script.contains("InstallLocation -Value $install"));
-        assert!(script.contains("Join-Path $install 'duck-image.exe'"));
+        assert!(script.contains("Join-Path $install 'duck-media.exe'"));
     }
 }

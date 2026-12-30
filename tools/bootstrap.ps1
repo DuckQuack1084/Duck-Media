@@ -64,7 +64,7 @@ if ($Vendor -or ($installAll -and -not $vendorReady)) {
     # for offline vendored builds. Temporarily step it aside so cargo can resolve
     # and vendor dependencies from crates.io, then restore it for normal builds.
     $cargoConfig = Join-Path $root ".cargo\config.toml"
-    $cargoConfigBackup = Join-Path $env:TEMP "duck-image-cargo-config.toml"
+    $cargoConfigBackup = Join-Path $env:TEMP "duck-media-cargo-config.toml"
     $configMoved = $false
     if (-not $vendorReady -and (Test-Path -LiteralPath $cargoConfig)) {
         Copy-Item -LiteralPath $cargoConfig -Destination $cargoConfigBackup -Force

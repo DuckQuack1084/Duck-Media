@@ -1,8 +1,8 @@
-# Duck Image
+# Duck Media
 
-A fast, native Windows image, animation, and video viewer built with Rust and egui/eframe.
+Open photos, GIFs, and videos in a fast, native Windows app built with Rust and egui/eframe.
 
-Duck Image is a local desktop app: it has no accounts, telemetry, or background uploads.
+Duck Media is a local desktop app: it has no accounts, telemetry, or background uploads.
 
 ## Features
 
@@ -15,9 +15,9 @@ Duck Image is a local desktop app: it has no accounts, telemetry, or background 
 - **Memory-conscious viewing**: large still images are released from the CPU after upload to the GPU and decoded again only when you copy, export, or resize them.
 - **Isolated viewer windows**: double-clicking or opening media in the gallery launches a separate viewer process, so multiple images/videos can be open side by side.
 - **Library tools**: sort by name/size/date, show in Explorer, Open with, move to Recycle Bin, and copy the file path.
-- **Settings Center and integration**: tabbed Settings Center (General, File associations, Slides, Shortcuts) with persistent settings/favorites/recents (`data\settings.json` next to the executable). File associations can be selected per format (with Select all), re-applied at startup with Association protection, or registered with **Register selected**; **Set as default** registers the selected types first (if needed) and then opens Windows Default Apps so you can search for Duck Image and confirm. Press **F10** to open Settings Center. Also includes a desktop background option and a full Shortcuts table.
+- **Settings Center and integration**: tabbed Settings Center (General, File associations, Slides, Shortcuts) with persistent settings/favorites/recents (`data\settings.json` next to the executable). File associations can be selected per format (with Select all), re-applied at startup with Association protection, or registered with **Register selected**; **Set as default** registers the selected types first (if needed) and then opens Windows Default Apps so you can search for Duck Media and confirm. Press **F10** to open Settings Center. Also includes a desktop background option and a full Shortcuts table.
 - **Delete support**: move the current file to the Recycle Bin using the **Delete** button or **Del** in the viewer or deselectable multi-select mode in the gallery; right-click any gallery tile for Open, favorite, Show in Explorer, Copy path, and Move to Recycle Bin actions.
-- **Per-user installer**: custom Rust setup stub with an embedded zlib payload and a folder picker for the installation path; no admin rights required. Defaults to `%LOCALAPPDATA%\Programs\Duck Image`, creates Desktop/Start Menu shortcuts, optionally registers Duck Image for supported media (with a friendly `Duck Image` entry in Open With), opens Windows Default Apps so you can confirm it as the default, and registers an uninstall entry under `HKCU`.
+- **Per-user installer**: custom Rust setup stub with an embedded zlib payload and a folder picker for the installation path; no admin rights required. New installs default to `%LOCALAPPDATA%\Programs\Duck Media`. Setup defaults to the existing folder when upgrading an earlier release, keeping settings, favorites, and recents there. It creates Desktop/Start Menu shortcuts, optionally registers Duck Media for supported media, and can open Windows Default Apps for confirmation.
 
 ## Requirements
 
@@ -40,20 +40,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\duck.ps1 build --locke
 # Run unit tests (FFmpeg-backed tests skip themselves if binaries are absent)
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\duck.ps1 test --locked --offline
 
-# Package the release into .\Duck Image
+# Package the release into .\Duck Media
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1
 
-# Build the per-user installer .\Duck Image Setup.exe
+# Build the per-user installer .\Duck Media Setup.exe
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
 
-# Silent install to a custom folder (optional; default is %LOCALAPPDATA%\Programs\Duck Image)
-& ".\Duck Image Setup.exe" /S "/D=D:\Apps\Duck Image"
+# Silent install to a custom folder (optional; default is %LOCALAPPDATA%\Programs\Duck Media)
+& ".\Duck Media Setup.exe" /S "/D=D:\Apps\Duck Media"
 
 # Archive the portable app (excludes local settings and user files)
-python tools\package_portable.py --source "Duck Image" --output "Duck Image-portable.zip"
+python tools\package_portable.py --source "Duck Media" --output "Duck Media-portable.zip"
 
 # Launch the packaged app directly
-& ".\Duck Image\duck-image.exe"
+& ".\Duck Media\duck-media.exe"
 ```
 
 Toolchains, download caches, vendored crates, FFmpeg binaries, setup installers,
@@ -94,7 +94,7 @@ environment, while folder navigation and modern-format support remain fast.
 
 ## License
 
-Duck Image is open source under the [MIT License](LICENSE).
+Duck Media is open source under the [MIT License](LICENSE).
 
 Copyright (c) 2026 DuckQuacky1084.
 
@@ -104,7 +104,7 @@ Copyright (c) 2026 DuckQuacky1084.
   the [gyan.dev FFmpeg builds](https://www.gyan.dev/ffmpeg/builds/) (`ffmpeg-release-essentials.zip`).
   Those builds are licensed under the GNU General Public License v3.0; the license text
   is included in the package as `binaries\FFmpeg-LICENSE.txt`. FFmpeg is a separate
-  program aggregated with Duck Image and is invoked as an external process. Corresponding
+  program aggregated with Duck Media and is invoked as an external process. Corresponding
   FFmpeg source is available from <https://git.ffmpeg.org/ffmpeg.git> and from the build
   provider listed on gyan.dev.
 - **Lucide icons**: see `assets/icons/LICENSE.txt` (bundled in packages as
@@ -121,7 +121,7 @@ Copyright (c) 2026 DuckQuacky1084.
 | `tools/` | Bootstrap/build/test/package scripts, icon tools, and the Rust installer/uninstaller in `tools/installer/`. |
 | `tools/installer/` | Self-contained setup stub and `duck-uninstaller` source. |
 | `docs/feedback-design.md` | Feedback, toast, progress, and error-message design guide and implemented dialog flow. |
-| `tests/benchmarks/performance/` | Duck Image vs Microsoft Photos benchmark harness (`Compare-Photos.ps1`) and results. |
+| `tests/benchmarks/performance/` | Duck Media vs Microsoft Photos benchmark harness (`Compare-Photos.ps1`) and results. |
 | `.github/` | Issue templates and CI/release workflows. |
 | `Cargo.toml`, `Cargo.lock` | Rust package manifest and locked dependencies. |
 | `.cargo/config.toml` | Local target dir and vendored/offline build configuration. |

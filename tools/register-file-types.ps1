@@ -9,13 +9,13 @@ param(
 $ErrorActionPreference = "Stop"
 $extensionsProvided = $PSBoundParameters.ContainsKey('Extensions')
 $root = Split-Path -Parent $PSScriptRoot
-$packageRoot = Join-Path $root "Duck Image"
-if (-not (Test-Path (Join-Path $root "duck-image.exe") -PathType Leaf) -and
-    (Test-Path (Join-Path $packageRoot "duck-image.exe") -PathType Leaf)) {
+$packageRoot = Join-Path $root "Duck Media"
+if (-not (Test-Path (Join-Path $root "duck-media.exe") -PathType Leaf) -and
+    (Test-Path (Join-Path $packageRoot "duck-media.exe") -PathType Leaf)) {
     $root = $packageRoot
 }
-$executable = if ($Executable) { $Executable } else { Join-Path $root "duck-image.exe" }
-$icon = Join-Path (Split-Path -Parent $executable) "duck-image.ico"
+$executable = if ($Executable) { $Executable } else { Join-Path $root "duck-media.exe" }
+$icon = Join-Path (Split-Path -Parent $executable) "duck-media.ico"
 if (-not ($Register -or $Unregister)) { $Register = $true }
 if ($Register -and $Unregister) { throw "Choose either -Register or -Unregister." }
 
@@ -37,10 +37,15 @@ if (-not $extensionsProvided -or [string]::IsNullOrWhiteSpace($Extensions)) {
 }
 $imageProgId = "DuckImage.Image"
 $videoProgId = "DuckImage.Video"
-$registeredAppName = "Duck Image"
+$registeredAppName = "Duck Media"
+$legacyRegisteredAppName = "Duck Image"
+$registeredAppsPath = "HKCU:\Software\RegisteredApplications"
+$capabilitiesReference = "Software\DuckImage\Capabilities"
 $capabilitiesPath = "HKCU:\Software\DuckImage\Capabilities"
-$appPath = "HKCU:\Software\Classes\Applications\duck-image.exe"
-$appPaths = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-image.exe"
+$appPath = "HKCU:\Software\Classes\Applications\duck-media.exe"
+$appPaths = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-media.exe"
+$legacyAppPath = "HKCU:\Software\Classes\Applications\duck-image.exe"
+$legacyAppPaths = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-image.exe"
 
 function Set-RegistryValue {
     param(
@@ -72,13 +77,20 @@ function Set-RegistryDefault {
     }
 }
 
+function Remove-LegacyRegisteredApp {
+    $legacy = Get-ItemPropertyValue -LiteralPath $registeredAppsPath -Name $legacyRegisteredAppName -ErrorAction SilentlyContinue
+    if ($legacy -eq $capabilitiesReference) {
+        Remove-ItemProperty -LiteralPath $registeredAppsPath -Name $legacyRegisteredAppName -ErrorAction SilentlyContinue
+    }
+}
+
 function Notify-ShellAssociationsChanged {
-    if (-not ('DuckImageShellNotify' -as [type])) {
+    if (-not ('DuckMediaShellNotify' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 
-public static class DuckImageShellNotify {
+public static class DuckMediaShellNotify {
     [DllImport("shell32.dll")]
     private static extern void SHChangeNotify(int eventId, int flags, IntPtr item1, IntPtr item2);
 
@@ -88,15 +100,15 @@ public static class DuckImageShellNotify {
 }
 '@
     }
-    [DuckImageShellNotify]::AssociationsChanged()
+    [DuckMediaShellNotify]::AssociationsChanged()
 }
 
 if ($Register) {
     if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
-        throw "Duck Image executable was not found at $executable"
+        throw "Duck Media executable was not found at $executable"
     }
     if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) {
-        throw "Duck Image icon was not found at $icon"
+        throw "Duck Media icon was not found at $icon"
     }
 
     $executable = (Resolve-Path -LiteralPath $executable).Path
@@ -107,10 +119,10 @@ if ($Register) {
     $exeIconLocation = '"' + $executable + '",0'
 
     if ($Ensure) {
-        $registered = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RegisteredApplications' -Name $registeredAppName -ErrorAction SilentlyContinue
+        $registered = Get-ItemPropertyValue -LiteralPath $registeredAppsPath -Name $registeredAppName -ErrorAction SilentlyContinue
         $existing = Get-Item -LiteralPath "$capabilitiesPath\FileAssociations" -ErrorAction SilentlyContinue
         $existingNames = if ($existing) { @($existing.GetValueNames()) } else { @() }
-        $matches = ($registered -eq 'Software\DuckImage\Capabilities') -and (@($existingNames).Count -eq $selectedExtensions.Count)
+        $matches = ($registered -eq $capabilitiesReference) -and (@($existingNames).Count -eq $selectedExtensions.Count)
         foreach ($extension in $selectedExtensions) {
             $progId = if ($videoExtensions -contains $extension) { $videoProgId } else { $imageProgId }
             if (-not $existing -or $existing.GetValue(".$extension") -ne $progId) { $matches = $false; break }
@@ -122,7 +134,8 @@ if ($Register) {
             if (-not $commandKey -or $commandKey.GetValue('') -ne $openCommand) { $matches = $false; break }
         }
         if ($matches) {
-            Write-Host "Duck Image registration is already current."
+            Remove-LegacyRegisteredApp
+            Write-Host "Duck Media registration is already current."
             return
         }
     }
@@ -132,15 +145,15 @@ if ($Register) {
     Remove-Item $appPath -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $capabilitiesPath -Recurse -Force -ErrorAction SilentlyContinue
 
-    # Clear stale Duck Image Open With entries before applying the selection.
+    # Clear stale Duck Media Open With entries before applying the selection.
     foreach ($extension in $allExtensions) {
         Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $imageProgId -ErrorAction SilentlyContinue
         Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $videoProgId -ErrorAction SilentlyContinue
     }
 
     foreach ($entry in @(
-        @{ ProgId = $imageProgId; Label = "Duck Image image" },
-        @{ ProgId = $videoProgId; Label = "Duck Image video" }
+        @{ ProgId = $imageProgId; Label = "Duck Media image" },
+        @{ ProgId = $videoProgId; Label = "Duck Media video" }
     )) {
         $classPath = "HKCU:\Software\Classes\$($entry.ProgId)"
         Set-RegistryDefault $classPath $entry.Label
@@ -151,15 +164,15 @@ if ($Register) {
 
     # Windows shows FriendlyAppName (or the executable's FileDescription
     # version resource) in Open With and Default Apps instead of the raw exe name.
-    Set-RegistryDefault $appPath "Duck Image"
-    Set-RegistryValue $appPath "FriendlyAppName" "Duck Image"
+    Set-RegistryDefault $appPath "Duck Media"
+    Set-RegistryValue $appPath "FriendlyAppName" "Duck Media"
     Set-RegistryDefault "$appPath\DefaultIcon" $iconLocation
     Set-RegistryDefault "$appPath\shell\open\command" $openCommand
 
-    Set-RegistryValue $capabilitiesPath "ApplicationName" "Duck Image"
-    Set-RegistryValue $capabilitiesPath "ApplicationDescription" "A fast, native image, GIF, and video viewer."
+    Set-RegistryValue $capabilitiesPath "ApplicationName" "Duck Media"
+    Set-RegistryValue $capabilitiesPath "ApplicationDescription" "Open photos, GIFs, and videos."
     Set-RegistryValue $capabilitiesPath "ApplicationIcon" $exeIconLocation
-    Set-RegistryValue "HKCU:\Software\RegisteredApplications" $registeredAppName "Software\DuckImage\Capabilities"
+    Set-RegistryValue $registeredAppsPath $registeredAppName $capabilitiesReference
 
     foreach ($extension in $allExtensions) {
         if (-not $selectedExtensions.Contains($extension)) { continue }
@@ -171,15 +184,27 @@ if ($Register) {
 
     Set-RegistryDefault $appPaths $executable
     Set-RegistryValue $appPaths "Path" $root
+    # Windows defaults can still refer to the old Applications executable key.
+    if (Test-Path -LiteralPath $legacyAppPath) {
+        Set-RegistryValue $legacyAppPath "FriendlyAppName" "Duck Media"
+        Set-RegistryDefault "$legacyAppPath\DefaultIcon" $iconLocation
+        Set-RegistryDefault "$legacyAppPath\shell\open\command" $openCommand
+    }
+    if (Test-Path -LiteralPath $legacyAppPaths) {
+        Set-RegistryDefault $legacyAppPaths $executable
+        Set-RegistryValue $legacyAppPaths "Path" $root
+    }
+    Remove-LegacyRegisteredApp
     Notify-ShellAssociationsChanged
-    Write-Host "Duck Image was registered for $($selectedExtensions.Count) selected file type(s) on this Windows account."
+    Write-Host "Duck Media was registered for $($selectedExtensions.Count) selected file type(s) on this Windows account."
 } else {
     Remove-Item "HKCU:\Software\Classes\$imageProgId" -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item "HKCU:\Software\Classes\$videoProgId" -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $appPath -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $appPaths -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $legacyAppPath, $legacyAppPaths -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item "HKCU:\Software\DuckImage" -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-ItemProperty "HKCU:\Software\RegisteredApplications" $registeredAppName -ErrorAction SilentlyContinue
+    Remove-ItemProperty $registeredAppsPath $registeredAppName -ErrorAction SilentlyContinue
     foreach ($extension in $imageExtensions) {
         Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $imageProgId -ErrorAction SilentlyContinue
         Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $videoProgId -ErrorAction SilentlyContinue
@@ -188,6 +213,7 @@ if ($Register) {
         Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $videoProgId -ErrorAction SilentlyContinue
         Remove-ItemProperty "HKCU:\Software\Classes\.$extension\OpenWithProgids" $imageProgId -ErrorAction SilentlyContinue
     }
+    Remove-LegacyRegisteredApp
     Notify-ShellAssociationsChanged
-    Write-Host "Duck Image registration was removed for this Windows account."
+    Write-Host "Duck Media registration was removed for this Windows account."
 }

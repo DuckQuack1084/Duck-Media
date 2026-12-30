@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $version = (Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"' |
     Select-Object -First 1).Matches[0].Groups[1].Value
-if (-not $version) { throw "Could not read the Duck Image version from Cargo.toml." }
+if (-not $version) { throw "Could not read the Duck Media version from Cargo.toml." }
 $ffmpeg = Join-Path $root "binaries\ffmpeg.exe"
 $ffprobe = Join-Path $root "binaries\ffprobe.exe"
 if (-not (Test-Path $ffmpeg) -or -not (Test-Path $ffprobe)) {
@@ -10,17 +10,17 @@ if (-not (Test-Path $ffmpeg) -or -not (Test-Path $ffprobe)) {
 }
 
 & (Join-Path $PSScriptRoot "duck.ps1") build --release --locked --offline
-if ($LASTEXITCODE -ne 0) { throw "Duck Image release build failed." }
+if ($LASTEXITCODE -ne 0) { throw "Duck Media release build failed." }
 
-$dist = Join-Path $root "Duck Image"
-$executable = Join-Path $root ".build\target\release\duck-image.exe"
+$dist = Join-Path $root "Duck Media"
+$executable = Join-Path $root ".build\target\release\duck-media.exe"
 New-Item -ItemType Directory -Force -Path $dist, (Join-Path $dist "binaries"), (Join-Path $dist "tools") | Out-Null
-Copy-Item $executable (Join-Path $dist "duck-image.exe") -Force
-& (Join-Path $dist "duck-image.exe") --write-icon
-if ($LASTEXITCODE -ne 0) { throw "Could not generate the Duck Image file icon." }
+Copy-Item $executable (Join-Path $dist "duck-media.exe") -Force
+& (Join-Path $dist "duck-media.exe") --write-icon
+if ($LASTEXITCODE -ne 0) { throw "Could not generate the Duck Media file icon." }
 . (Join-Path $PSScriptRoot "embed-icon.ps1")
-Embed-DuckIcon -Exe (Join-Path $dist "duck-image.exe") -Icon (Join-Path $dist "duck-image.ico")
-Embed-DuckVersionInfo -Exe (Join-Path $dist "duck-image.exe") -Version $version -Description "Duck Image" -OriginalFilename "duck-image.exe" -InternalName "duck-image"
+Embed-DuckIcon -Exe (Join-Path $dist "duck-media.exe") -Icon (Join-Path $dist "duck-media.ico")
+Embed-DuckVersionInfo -Exe (Join-Path $dist "duck-media.exe") -Version $version -Description "Duck Media" -OriginalFilename "duck-media.exe" -InternalName "duck-media"
 Copy-Item (Join-Path $PSScriptRoot "register-file-types.ps1") (Join-Path $dist "tools\register-file-types.ps1") -Force
 Copy-Item (Join-Path $root "assets\icons\LICENSE.txt") (Join-Path $dist "icons-LICENSE.txt") -Force
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $dist "LICENSE.txt") -Force
@@ -36,4 +36,4 @@ $legacyLauncher = Join-Path $dist "Duck Image.cmd"
 if (Test-Path -LiteralPath $legacyLauncher -PathType Leaf) {
     Remove-Item -LiteralPath $legacyLauncher -Force
 }
-Write-Host "Duck Image is ready in $dist"
+Write-Host "Duck Media is ready in $dist"

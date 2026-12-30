@@ -1,6 +1,6 @@
-# Feedback design for Duck Image
+# Feedback design for Duck Media
 
-Duck Image is meant to feel fast and quiet. Feedback should reassure without
+Duck Media is meant to feel fast and quiet. Feedback should reassure without
 interrupting, explain problems where they happen, and never make the user hunt
 for what went wrong. These recommendations are written for the current UI
 (`Toast`, `ToastKind`, `DuckApp::show_toast`, the bottom-right toast area, and

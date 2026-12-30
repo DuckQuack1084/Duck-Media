@@ -510,7 +510,7 @@ fn draw_error(app: &mut DuckApp, ui: &mut Ui, viewport: Rect, error: &str) {
                     );
                     ui.add_space(44.0);
                     ui.label(
-                        egui::RichText::new("Duck Image could not open this file")
+                        egui::RichText::new("Duck Media could not open this file")
                             .size(17.0)
                             .strong()
                             .color(theme::text_color(theme)),
@@ -552,7 +552,7 @@ fn draw_drop_overlay(app: &DuckApp, ctx: &Context, ui: &mut Ui, viewport: Rect) 
     ui.painter().text(
         center + vec2(0.0, 28.0),
         Align2::CENTER_CENTER,
-        "Drop to open in Duck Image",
+        "Drop to open in Duck Media",
         egui::FontId::proportional(21.0),
         Color32::WHITE,
     );

@@ -208,7 +208,7 @@ pub fn find_tool(name: &str) -> Result<PathBuf, String> {
         .into_iter()
         .find(|path| path.is_file())
         .ok_or_else(|| {
-            format!("{name} was not found. Keep it in the binaries folder next to Duck Image.")
+            format!("{name} was not found. Keep it in the binaries folder next to Duck Media.")
         })
 }
 
@@ -1028,7 +1028,7 @@ mod tests {
             return;
         }
         let directory =
-            std::env::temp_dir().join(format!("duck-image-pacing-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("duck-media-pacing-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let video_path = directory.join("paced.mp4");
         let output = Command::new(ffmpeg)
@@ -1115,7 +1115,7 @@ mod tests {
             return;
         }
         let directory =
-            std::env::temp_dir().join(format!("duck-image-video-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("duck-media-video-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let video_path = directory.join("sample.mp4");
         let output = Command::new(ffmpeg)
@@ -1203,7 +1203,7 @@ mod tests {
             return;
         }
         let directory =
-            std::env::temp_dir().join(format!("duck-image-still-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("duck-media-still-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let avif_path = directory.join("sample.avif");
         let output = Command::new(ffmpeg)

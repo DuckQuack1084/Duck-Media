@@ -24,5 +24,5 @@ body:
   - type: input
     id: version
     attributes:
-      label: Duck Image version
-      placeholder: "0.2.4"
+      label: Duck Media version
+      placeholder: "0.2.5"

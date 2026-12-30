@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 
-//! Uninstaller copied into the install folder as `unins000.exe` by Duck Image Setup.
+//! Uninstaller copied into the install folder as `unins000.exe` by Duck Media Setup.
 //! Supports an optional `/S` argument for a silent uninstall.
 
 use std::ffi::OsStr;
@@ -73,7 +73,7 @@ fn message_box(text: &str, title: &str, flags: u32) -> i32 {
 }
 
 fn is_app_executable(wide_name: &[u16]) -> bool {
-    const APP: &[u8] = b"duck-image.exe";
+    const APP: &[u8] = b"duck-media.exe";
     let len = wide_name
         .iter()
         .position(|&unit| unit == 0)
@@ -122,8 +122,8 @@ fn main() {
     if app_is_running() {
         if !silent {
             message_box(
-                "Duck Image is currently running.\n\nClose all Duck Image windows and run the uninstaller again.",
-                "Uninstall Duck Image",
+                "Duck Media is currently running.\n\nClose all Duck Media windows and run the uninstaller again.",
+                "Uninstall Duck Media",
                 MB_OK | MB_ICONINFORMATION,
             );
         }
@@ -132,8 +132,8 @@ fn main() {
 
     if !silent
         && message_box(
-            "Remove Duck Image from your computer?\n\nYour pictures and videos are not touched.",
-            "Uninstall Duck Image",
+            "Remove Duck Media from your computer?\n\nYour pictures and videos are not touched.",
+            "Uninstall Duck Media",
             MB_YESNO | MB_ICONQUESTION,
         ) != IDYES
     {
@@ -142,8 +142,8 @@ fn main() {
 
     let Ok(exe) = std::env::current_exe() else {
         message_box(
-            "Could not locate the Duck Image installation.",
-            "Uninstall Duck Image",
+            "Could not locate the Duck Media installation.",
+            "Uninstall Duck Media",
             MB_OK | MB_ICONERROR,
         );
         return;
@@ -156,14 +156,17 @@ fn main() {
     let script = r#"$ErrorActionPreference = 'SilentlyContinue'
 $ws = New-Object -ComObject WScript.Shell
 foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
-    if ($dir) { Remove-Item -LiteralPath (Join-Path $dir 'Duck Image.lnk') -Force }
+    if ($dir) { Remove-Item -LiteralPath (Join-Path $dir 'Duck Media.lnk') -Force }
 }
-Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Duck Image' -Recurse -Force
+Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Duck Media' -Recurse -Force
 Remove-Item -LiteralPath 'HKCU:\Software\Classes\DuckImage.Image' -Recurse -Force
 Remove-Item -LiteralPath 'HKCU:\Software\Classes\DuckImage.Video' -Recurse -Force
+Remove-Item -LiteralPath 'HKCU:\Software\Classes\Applications\duck-media.exe' -Recurse -Force
 Remove-Item -LiteralPath 'HKCU:\Software\Classes\Applications\duck-image.exe' -Recurse -Force
+Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-media.exe' -Recurse -Force
 Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\duck-image.exe' -Recurse -Force
 Remove-Item -LiteralPath 'HKCU:\Software\DuckImage' -Recurse -Force
+Remove-ItemProperty -LiteralPath 'HKCU:\Software\RegisteredApplications' -Name 'Duck Media' -Force
 Remove-ItemProperty -LiteralPath 'HKCU:\Software\RegisteredApplications' -Name 'Duck Image' -Force
 $classes = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes', $true)
 if ($null -ne $classes) {
@@ -183,12 +186,12 @@ if ($null -ne $classes) {
     }
     $classes.Dispose()
 }
-if (-not ('DuckImageShellNotify' -as [type])) {
+if (-not ('DuckMediaShellNotify' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 
-public static class DuckImageShellNotify {
+public static class DuckMediaShellNotify {
     [DllImport("shell32.dll")]
     private static extern void SHChangeNotify(int eventId, int flags, IntPtr item1, IntPtr item2);
 
@@ -198,7 +201,7 @@ public static class DuckImageShellNotify {
 }
 '@
 }
-[DuckImageShellNotify]::AssociationsChanged()
+[DuckMediaShellNotify]::AssociationsChanged()
 "#;
 
     let encoded = powershell::encode_command(script);
@@ -219,7 +222,7 @@ public static class DuckImageShellNotify {
         .creation_flags(CREATE_NO_WINDOW)
         .status();
 
-    // Delete only the files installed by Duck Image after this process exits.
+    // Delete only the files installed by Duck Media after this process exits.
     // A detached PowerShell does the cleanup so paths with spaces or apostrophes
     // are passed safely without cmd.exe quoting rules, and unrelated files in a
     // user-selected installation folder are preserved.
@@ -228,7 +231,9 @@ public static class DuckImageShellNotify {
         r#"Start-Sleep -Milliseconds 700
 $install = '{escaped_install}'
 $files = @(
-    'duck-image.exe',
+    'duck-media.exe',
+    'duck-media.ico',
+    'duck-image.exe', # legacy package files in upgraded installs
     'duck-image.ico',
     'icons-LICENSE.txt',
     'LICENSE.txt',
@@ -269,8 +274,8 @@ foreach ($relative in @('data', 'binaries', 'tools', '')) {{
 
     if !silent {
         message_box(
-            "Duck Image has been removed.",
-            "Uninstall Duck Image",
+            "Duck Media has been removed.",
+            "Uninstall Duck Media",
             MB_OK | MB_ICONINFORMATION,
         );
     }

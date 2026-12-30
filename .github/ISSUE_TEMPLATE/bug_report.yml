@@ -1,11 +1,11 @@
 name: Bug report
-description: Report a crash, visual problem, or unexpected behavior in Duck Image.
+description: Report a crash, visual problem, or unexpected behavior in Duck Media.
 title: "[Bug]: "
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve Duck Image. Please do not attach private photos or personal file paths. A small sample file that reproduces the problem is very helpful when it is safe to share.
+        Thanks for helping improve Duck Media. Please do not attach private photos or personal file paths. A small sample file that reproduces the problem is very helpful when it is safe to share.
   - type: textarea
     id: what-happened
     attributes:
@@ -26,9 +26,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Duck Image version
+      label: Duck Media version
       description: Shown in Settings > About.
-      placeholder: "0.2.4"
+      placeholder: "0.2.5"
     validations:
       required: true
   - type: input

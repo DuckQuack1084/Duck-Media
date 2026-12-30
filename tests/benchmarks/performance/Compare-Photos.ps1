@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Compares Duck Image with Microsoft Photos on startup, memory, image decode
+    Compares Duck Media with Microsoft Photos on startup, memory, image decode
     (time to first frame), and folder navigation latency.
 
 .DESCRIPTION
@@ -14,7 +14,7 @@
     Results are written to results\latest.md and results\latest.csv.
 
 .PARAMETER DuckExe
-    Path to duck-image.exe. Defaults to "Duck Image\duck-image.exe" (release
+    Path to duck-media.exe. Defaults to "Duck Media\duck-media.exe" (release
     package) and falls back to .build\target\release or .build\target\debug.
 
 .PARAMETER Runs
@@ -30,7 +30,7 @@
     Repetitions of the folder-navigation test (default 2).
 
 .PARAMETER CloseExisting
-    Close any running Duck Image and Microsoft Photos processes before each
+    Close any running Duck Media and Microsoft Photos processes before each
     run for colder measurements (default true; use -CloseExisting:$false to
     leave them alone).
 
@@ -208,16 +208,16 @@ Add-Type -TypeDefinition $nativeSource -ReferencedAssemblies @([System.Drawing.B
 $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 if (-not $DuckExe) {
     $candidates = @(
-        (Join-Path $script:Root 'Duck Image\duck-image.exe'),
-        (Join-Path $script:Root '.build\target\release\duck-image.exe'),
-        (Join-Path $script:Root '.build\target\debug\duck-image.exe')
+        (Join-Path $script:Root 'Duck Media\duck-media.exe'),
+        (Join-Path $script:Root '.build\target\release\duck-media.exe'),
+        (Join-Path $script:Root '.build\target\debug\duck-media.exe')
     )
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate) { $DuckExe = $candidate; break }
     }
 }
 if (-not $DuckExe -or -not (Test-Path -LiteralPath $DuckExe)) {
-    throw "Duck Image executable not found. Pass -DuckExe <path> or run tools\package.ps1 first."
+    throw "Duck Media executable not found. Pass -DuckExe <path> or run tools\package.ps1 first."
 }
 $DuckExe = (Resolve-Path -LiteralPath $DuckExe).Path
 $script:DuckSourceExe = $DuckExe
@@ -226,12 +226,12 @@ $script:WorkDir = Join-Path $PSScriptRoot '.work'
 $script:ResultsDir = Join-Path $PSScriptRoot 'results'
 New-Item -ItemType Directory -Force -Path $script:WorkDir, $script:ResultsDir | Out-Null
 
-# Duck Image stores data\settings.json next to its executable. Run a staged copy
+# Duck Media stores data\settings.json next to its executable. Run a staged copy
 # from the scratch folder so benchmarking never touches a user's packaged settings.
-$script:StageDir = Join-Path $script:WorkDir 'duck-image-bench'
+$script:StageDir = Join-Path $script:WorkDir 'duck-media-bench'
 $script:StageBinaries = Join-Path $script:StageDir 'binaries'
 New-Item -ItemType Directory -Force -Path $script:StageBinaries | Out-Null
-$stageExe = Join-Path $script:StageDir 'duck-image.exe'
+$stageExe = Join-Path $script:StageDir 'duck-media.exe'
 $sourceHash = (Get-FileHash -LiteralPath $script:DuckSourceExe -Algorithm SHA256).Hash
 $stageMatches = (Test-Path -LiteralPath $stageExe) -and
     ((Get-FileHash -LiteralPath $stageExe -Algorithm SHA256).Hash -eq $sourceHash)
@@ -343,7 +343,7 @@ function Initialize-TestAssets {
 
 function Stop-TestApps {
     if (-not $CloseExisting) { return }
-    Get-Process -Name 'duck-image' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name 'duck-media' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-Process -Name 'Photos' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 180
 }
@@ -449,7 +449,7 @@ function Get-MemorySnapshot {
 
 function Close-LaunchedProcess {
     param([string]$App, [int[]]$BaselineIds, [int[]]$LaunchedIds)
-    if ($App -eq 'Duck Image') {
+    if ($App -eq 'Duck Media') {
         foreach ($id in ($LaunchedIds | Sort-Object -Unique)) {
             Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
         }
@@ -465,7 +465,7 @@ function Close-LaunchedProcess {
 
 function Measure-AppRun {
     param(
-        [ValidateSet('Duck Image', 'Microsoft Photos')]
+        [ValidateSet('Duck Media', 'Microsoft Photos')]
         [string]$App,
         [string]$File,
         [int[]]$Rgb,
@@ -478,7 +478,7 @@ function Measure-AppRun {
     $window = $null
     $launchedIds = @()
     try {
-        if ($App -eq 'Duck Image') {
+        if ($App -eq 'Duck Media') {
             $process = Start-Process -FilePath $script:DuckExe -ArgumentList ('"' + $File + '"') -PassThru
             $launchedIds = @($process.Id)
             $window = Wait-ForDuckWindow -Process $process -Stopwatch $stopwatch -TimeoutMs $TimeoutMs
@@ -531,7 +531,7 @@ function Measure-AppRun {
 
 function Measure-NavigationRun {
     param(
-        [ValidateSet('Duck Image', 'Microsoft Photos')]
+        [ValidateSet('Duck Media', 'Microsoft Photos')]
         [string]$App,
         [string]$FirstFile,
         [int]$Steps
@@ -544,7 +544,7 @@ function Measure-NavigationRun {
     $result = [pscustomobject]@{ App = $App; Success = $false; Steps = @(); StepMs = @(); Error = ''; TotalMs = $null }
     try {
         $window = $null
-        if ($App -eq 'Duck Image') {
+        if ($App -eq 'Duck Media') {
             $process = Start-Process -FilePath $script:DuckExe -ArgumentList ('"' + $FirstFile + '"') -PassThru
             $launchedIds = @($process.Id)
             $window = Wait-ForDuckWindow -Process $process -Stopwatch $stopwatch -TimeoutMs 25000
@@ -581,7 +581,7 @@ function Measure-NavigationRun {
 }
 
 function Measure-FormatProbe {
-    param([ValidateSet('Duck Image', 'Microsoft Photos')][string]$App, [string]$File, [int[]]$Rgb)
+    param([ValidateSet('Duck Media', 'Microsoft Photos')][string]$App, [string]$File, [int[]]$Rgb)
     $run = Measure-AppRun -App $App -File $File -Rgb $Rgb -TimeoutMs 8000
     return $run.Success
 }
@@ -650,7 +650,7 @@ $matrixResults = @{}
 foreach ($entry in $matrix) {
     $path = $assets[$entry.Key]
     $entryRows = @()
-    foreach ($app in @('Duck Image', 'Microsoft Photos')) {
+    foreach ($app in @('Duck Media', 'Microsoft Photos')) {
         for ($runIndex = 1; $runIndex -le $entry.Runs; $runIndex++) {
             $measurement = Measure-AppRun -App $app -File $path -Rgb $Green
             $allResults += $measurement
@@ -679,7 +679,7 @@ foreach ($entry in $matrix) {
 Write-Host 'Measuring folder navigation latency ...'
 $navFirst = Join-Path $assets['navDir'] 'nav-01.jpg'
 $navResults = @()
-foreach ($app in @('Duck Image', 'Microsoft Photos')) {
+foreach ($app in @('Duck Media', 'Microsoft Photos')) {
     for ($runIndex = 1; $runIndex -le $NavRuns; $runIndex++) {
         $nav = Measure-NavigationRun -App $app -FirstFile $navFirst -Steps $NavSteps
         $navResults += [pscustomobject]@{ App = $app; Run = $runIndex; Result = $nav }
@@ -725,7 +725,7 @@ if (-not $SkipFormatCheck -and (Test-Path -LiteralPath $script:Ffmpeg)) {
         $probeFiles += @{ Label = 'HEIC'; Path = $heicPath }
     }
     foreach ($probe in $probeFiles) {
-        foreach ($app in @('Duck Image', 'Microsoft Photos')) {
+        foreach ($app in @('Duck Media', 'Microsoft Photos')) {
             $ok = Measure-FormatProbe -App $app -File $probe.Path -Rgb $Green
             $formatProbes += [pscustomobject]@{ Format = $probe.Label; App = $app; Rendered = $ok }
         }
@@ -737,7 +737,7 @@ if (-not $SkipFormatCheck -and (Test-Path -LiteralPath $script:Ffmpeg)) {
 # ---------------------------------------------------------------------------
 $now = Get-Date
 $lines = New-Object System.Collections.Generic.List[string]
-$lines.Add('# Duck Image vs Microsoft Photos - performance benchmark')
+$lines.Add('# Duck Media vs Microsoft Photos - performance benchmark')
 $lines.Add('')
 $lines.Add(('Generated: {0}' -f $now.ToString('yyyy-MM-dd HH:mm:ss')))
 $lines.Add('')
@@ -748,7 +748,7 @@ $lines.Add('| --- | --- |')
 $lines.Add(('| OS | {0} ({1}) |' -f $machine.Caption, $machine.Version))
 $lines.Add(('| CPU | {0} |' -f $machine.Cpu))
 $lines.Add(('| RAM | {0} GB |' -f $machine.RamGB))
-$lines.Add(('| Duck Image | `{0}` ({1} MB, SHA256 `{2}`) |' -f $machine.DuckPath, $machine.DuckSizeMB, $machine.DuckHash))
+$lines.Add(('| Duck Media | `{0}` ({1} MB, SHA256 `{2}`) |' -f $machine.DuckPath, $machine.DuckSizeMB, $machine.DuckHash))
 $lines.Add(('| Microsoft Photos | {0} (`{1}`) |' -f $machine.PhotosVersion, $machine.PhotosPackage))
 $lines.Add(('| Test assets | 4000x3000 (12 MP), 6000x4000 (24 MP), 8000x6000 (48 MP) JPEGs; {0} navigation images (1600x1200) |' -f $NavColors.Count))
 $lines.Add('')
@@ -760,7 +760,7 @@ $lines.Add('| Image | App | Runs | Window appears (ms) | First frame painted (ms
 $lines.Add('| --- | --- | ---: | ---: | ---: |')
 foreach ($entry in $matrix) {
     $rows = @($matrixResults[$entry.Key] | Where-Object { $_.Success })
-    foreach ($app in @('Duck Image', 'Microsoft Photos')) {
+    foreach ($app in @('Duck Media', 'Microsoft Photos')) {
         $appRows = @($rows | Where-Object { $_.App -eq $app })
         $windowSummary = Format-Summary -Values @($appRows | ForEach-Object { [double]$_.WindowMs })
         $frameSummary = Format-Summary -Values @($appRows | ForEach-Object { [double]$_.FirstFrameMs })
@@ -771,9 +771,9 @@ $lines.Add('')
 $lines.Add('## Startup and memory after loading a 24 MP JPEG')
 $lines.Add('')
 $rows24 = @($matrixResults['24'] | Where-Object { $_.Success })
-$lines.Add('| Metric | Duck Image | Microsoft Photos |')
+$lines.Add('| Metric | Duck Media | Microsoft Photos |')
 $lines.Add('| --- | ---: | ---: |')
-$duck24 = @($rows24 | Where-Object { $_.App -eq 'Duck Image' })
+$duck24 = @($rows24 | Where-Object { $_.App -eq 'Duck Media' })
 $photo24 = @($rows24 | Where-Object { $_.App -eq 'Microsoft Photos' })
 $metricRows = @(
     @{ Label = 'Window appears (ms)'; Duck = @($duck24 | ForEach-Object { [double]$_.WindowMs }); Photos = @($photo24 | ForEach-Object { [double]$_.WindowMs }) },
@@ -795,7 +795,7 @@ $lines.Add(('Each of {0} steps waits until the next image colour is painted. Med
 $lines.Add('')
 $lines.Add('| App | Runs | Completed | Median step (ms) | Fastest step (ms) | Slowest step (ms) | All steps (ms) |')
 $lines.Add('| --- | ---: | ---: | ---: | ---: | ---: | --- |')
-foreach ($app in @('Duck Image', 'Microsoft Photos')) {
+foreach ($app in @('Duck Media', 'Microsoft Photos')) {
     $appNavRuns = @($navResults | Where-Object { $_.App -eq $app })
     $stepValues = @()
     $completed = 0
@@ -815,10 +815,10 @@ if ($formatProbes.Count -gt 0) {
     $lines.Add('')
     $lines.Add('Whether the viewer painted the generated image within 8 seconds.')
     $lines.Add('')
-    $lines.Add('| Format | Duck Image | Microsoft Photos |')
+    $lines.Add('| Format | Duck Media | Microsoft Photos |')
     $lines.Add('| --- | --- | --- |')
     foreach ($label in @('AVIF', 'HEIC')) {
-        $duckProbe = $formatProbes | Where-Object { $_.Format -eq $label -and $_.App -eq 'Duck Image' } | Select-Object -First 1
+        $duckProbe = $formatProbes | Where-Object { $_.Format -eq $label -and $_.App -eq 'Duck Media' } | Select-Object -First 1
         $photoProbe = $formatProbes | Where-Object { $_.Format -eq $label -and $_.App -eq 'Microsoft Photos' } | Select-Object -First 1
         $duckText = if ($duckProbe -and $duckProbe.Rendered) { 'rendered' } else { 'not rendered' }
         $photoText = if ($photoProbe -and $photoProbe.Rendered) { 'rendered' } else { 'not rendered (codec extension missing or unsupported)' }
@@ -832,8 +832,8 @@ $lines.Add('- Both apps are launched on the same machine, back-to-back, with the
 $lines.Add('- "First frame painted" uses a centre-colour probe over the window, so it includes process startup, UI creation, image decode, and first paint. It is an end-to-end responsiveness metric rather than a pure codec benchmark.')
 $lines.Add('- Working set and private bytes are sampled 250 ms after the first frame appears; Photos reports both its viewer process and all new Photos processes (viewer + helper).')
 $lines.Add('- Tests run with the normal file cache. First runs are effectively colder than later runs; median values are reported to reduce noise.')
-$lines.Add('- The format probe reflects this machine at run time. Microsoft Photos needs the AV1/HEVC Video Extensions installed from the Store to display AVIF/HEIC; Duck Image decodes them with its bundled FFmpeg.')
-$lines.Add('- Duck Image is launched from a staged copy in `.work\duck-image-bench` (same executable bytes) so the benchmark never writes to a packaged `data\settings.json`.')
+$lines.Add('- The format probe reflects this machine at run time. Microsoft Photos needs the AV1/HEVC Video Extensions installed from the Store to display AVIF/HEIC; Duck Media decodes them with its bundled FFmpeg.')
+$lines.Add('- Duck Media is launched from a staged copy in `.work\duck-media-bench` (same executable bytes) so the benchmark never writes to a packaged `data\settings.json`.')
 $lines.Add('- Raw per-run data is in `results\latest.csv`. Run with `-Runs`, `-MatrixRuns`, `-NavRuns` to increase sample sizes.')
 $lines.Add('')
 $report = ($lines -join "`n") + "`n"

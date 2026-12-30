@@ -1,11 +1,11 @@
 [package]
-name = "duck-image"
-version = "0.2.4"
+name = "duck-media"
+version = "0.2.5"
 edition = "2024"
 rust-version = "1.88"
 description = "A fast, native Rust image, GIF, and video viewer for Windows."
 license = "MIT"
-default-run = "duck-image"
+default-run = "duck-media"
 
 [dependencies]
 arboard = "3.5"

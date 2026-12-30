@@ -26,14 +26,14 @@ fn main() -> eframe::Result<()> {
         .any(|path| path == Path::new("--write-icon"))
     {
         if let Err(error) = write_app_icon() {
-            eprintln!("Could not write the Duck Image icon: {error}");
+            eprintln!("Could not write the Duck Media icon: {error}");
             std::process::exit(1);
         }
         return Ok(());
     }
     let _ = ensure_app_icon();
     let mut viewport = ViewportBuilder::default()
-        .with_title("Duck Image")
+        .with_title("Duck Media")
         .with_decorations(false)
         .with_inner_size([1280.0, 820.0])
         .with_min_inner_size([860.0, 560.0]);
@@ -44,7 +44,7 @@ fn main() -> eframe::Result<()> {
     };
     let mut paths: VecDeque<PathBuf> = initial_paths.into();
     eframe::run_native(
-        "Duck Image",
+        "Duck Media",
         options,
         Box::new(move |creation_context| {
             Ok(Box::new(DuckApp::new(
@@ -59,8 +59,8 @@ fn icon_path() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let executable = std::env::current_exe()?;
     let directory = executable
         .parent()
-        .ok_or("Could not find the Duck Image directory")?;
-    Ok(directory.join("duck-image.ico"))
+        .ok_or("Could not find the Duck Media directory")?;
+    Ok(directory.join("duck-media.ico"))
 }
 
 fn ensure_app_icon() -> Result<(), Box<dyn std::error::Error>> {

@@ -474,7 +474,7 @@ mod tests {
             return;
         };
         let directory =
-            std::env::temp_dir().join(format!("duck-image-audio-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("duck-media-audio-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let audio_path = directory.join("silence.m4a");
         let output = Command::new(ffmpeg)

@@ -747,8 +747,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
-name = "duck-image"
-version = "0.2.4"
+name = "duck-media"
+version = "0.2.5"
 dependencies = [
  "arboard",
  "eframe",

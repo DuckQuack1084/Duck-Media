@@ -1,4 +1,4 @@
-"""Append a compressed payload to the Duck Image setup stub.
+"""Append a compressed payload to the Duck Media setup stub.
 
 Payload layout (all integers little-endian):
 
@@ -33,8 +33,8 @@ from pathlib import Path
 FOOTER_MAGIC = b"DUCKIS01"
 
 DIST_FILES = [
-    "duck-image.exe",
-    "duck-image.ico",
+    "duck-media.exe",
+    "duck-media.ico",
     "icons-LICENSE.txt",
     "LICENSE.txt",
     "binaries/FFmpeg-LICENSE.txt",

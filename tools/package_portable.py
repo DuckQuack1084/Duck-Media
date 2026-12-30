@@ -1,4 +1,4 @@
-"""Archive exactly the shipped Duck Image files, excluding local settings/media."""
+"""Archive exactly the shipped Duck Media files, excluding local settings/media."""
 from __future__ import annotations
 
 import argparse

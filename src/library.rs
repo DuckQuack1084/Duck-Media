@@ -161,9 +161,9 @@ pub struct Preferences {
     pub last_directory: Option<PathBuf>,
     pub recent_files: Vec<PathBuf>,
     pub favorites: HashSet<PathBuf>,
-    /// Supported media extensions Duck Image is registered for (empty selects none).
+    /// Supported media extensions Duck Media is registered for (empty selects none).
     pub file_associations: Vec<String>,
-    /// Re-apply the selected registration when Duck Image starts.
+    /// Re-apply the selected registration when Duck Media starts.
     pub association_protection: bool,
 }
 
