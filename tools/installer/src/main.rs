@@ -545,8 +545,7 @@ fn setup_script(install_dir: &Path, installed_bytes: u64) -> String {
     let install = ps_quote(&install_dir.display().to_string());
     let size_kb = installed_bytes.div_ceil(1024).max(1);
     format!(
-        r#"$ErrorActionPreference = 'Stop'
-$install = '{install}'
+        r#"$install = '{install}'
 $exe = Join-Path $install 'duck-media.exe'
 $ico = Join-Path $install 'duck-media.ico'
 $uninstaller = Join-Path $install 'unins000.exe'
@@ -582,9 +581,11 @@ New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force |
 New-ItemProperty -Path $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $key -Name EstimatedSize -Value {size_kb} -PropertyType DWord -Force | Out-Null
 $legacyKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Duck Image'
-$legacyUninstall = Get-Item -LiteralPath $legacyKey -ErrorAction SilentlyContinue
-if ($legacyUninstall -and $legacyUninstall.GetValue('InstallLocation') -eq $install) {{
-    Remove-Item -LiteralPath $legacyKey -Recurse -Force
+if (Test-Path -LiteralPath $legacyKey) {{
+    $legacyUninstall = Get-Item -LiteralPath $legacyKey
+    if ($legacyUninstall.GetValue('InstallLocation') -eq $install) {{
+        Remove-Item -LiteralPath $legacyKey -Recurse -Force
+    }}
 }}
 "#,
         version = VERSION,
@@ -652,7 +653,19 @@ fn open_default_apps_settings() -> Result<(), String> {
 }
 
 fn run_powershell(script: &str) -> Result<(), String> {
-    let encoded = powershell::encode_command(script);
+    let command = format!(
+        r#"$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {{
+{script}
+}} catch {{
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}}
+exit 0
+"#
+    );
+    let encoded = powershell::encode_command(&command);
     let output = Command::new("powershell.exe")
         .args([
             "-NoProfile",
@@ -1376,5 +1389,19 @@ mod tests {
         assert!(script.contains(r"$install = 'D:\Apps\Duck''s Image'"));
         assert!(script.contains("InstallLocation -Value $install"));
         assert!(script.contains("Join-Path $install 'duck-media.exe'"));
+    }
+
+    #[test]
+    fn setup_powershell_distinguishes_optional_lookups_from_failures() {
+        let missing = r#"
+$path = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+$item = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+if ($item) { throw 'Expected missing item' }
+"#;
+        run_powershell(missing).unwrap();
+        assert_eq!(
+            run_powershell("throw 'Shortcut setup failed'").unwrap_err(),
+            "Shortcut setup failed"
+        );
     }
 }
